@@ -1,0 +1,615 @@
+[
+ {
+  "number": 1,
+  "offsets": [
+   60000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   60001
+  ]
+ },
+ {
+  "number": 123,
+  "offsets": [
+   60000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   60123
+  ]
+ },
+ {
+  "number": 59999,
+  "offsets": [
+   60000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   119999
+  ]
+ },
+ {
+  "number": 60000,
+  "offsets": [
+   60000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   120000
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   60000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   120000
+  ]
+ },
+ {
+  "number": 123,
+  "offsets": [
+   60000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   119878
+  ]
+ },
+ {
+  "number": 59999,
+  "offsets": [
+   60000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   60002
+  ]
+ },
+ {
+  "number": 60000,
+  "offsets": [
+   60000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   60001
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   60000
+  ],
+  "type": "mixed",
+  "digits": 5,
+  "expected": [
+   60002
+  ]
+ },
+ {
+  "number": 123,
+  "offsets": [
+   60000
+  ],
+  "type": "mixed",
+  "digits": 5,
+  "expected": [
+   60124
+  ]
+ },
+ {
+  "number": 59999,
+  "offsets": [
+   60000
+  ],
+  "type": "mixed",
+  "digits": 5,
+  "expected": [
+   60000
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   10001,
+   20001
+  ]
+ },
+ {
+  "number": 5000,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   15000,
+   25000
+  ]
+ },
+ {
+  "number": 9999,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   19999,
+   29999
+  ]
+ },
+ {
+  "number": 10000,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "direct",
+  "digits": 5,
+  "expected": [
+   20000,
+   30000
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   20000,
+   20001
+  ]
+ },
+ {
+  "number": 5000,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   15001,
+   25000
+  ]
+ },
+ {
+  "number": 9999,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   10002,
+   29999
+  ]
+ },
+ {
+  "number": 10000,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "inverse",
+  "digits": 5,
+  "expected": [
+   10001,
+   30000
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "mixed",
+  "digits": 5,
+  "expected": [
+   10002,
+   20003
+  ]
+ },
+ {
+  "number": 5000,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "mixed",
+  "digits": 5,
+  "expected": [
+   15001,
+   25002
+  ]
+ },
+ {
+  "number": 9999,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "mixed",
+  "digits": 5,
+  "expected": [
+   20000,
+   10001
+  ]
+ },
+ {
+  "number": 10000,
+  "offsets": [
+   10000,
+   20000
+  ],
+  "type": "mixed",
+  "digits": 5,
+  "expected": [
+   20001,
+   20002
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "direct",
+  "digits": 3,
+  "expected": [
+   334,
+   667
+  ]
+ },
+ {
+  "number": 100,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "direct",
+  "digits": 3,
+  "expected": [
+   433,
+   766
+  ]
+ },
+ {
+  "number": 332,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "direct",
+  "digits": 3,
+  "expected": [
+   665,
+   998
+  ]
+ },
+ {
+  "number": 333,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "direct",
+  "digits": 3,
+  "expected": [
+   666,
+   999
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "inverse",
+  "digits": 3,
+  "expected": [
+   666,
+   667
+  ]
+ },
+ {
+  "number": 100,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "inverse",
+  "digits": 3,
+  "expected": [
+   567,
+   766
+  ]
+ },
+ {
+  "number": 332,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "inverse",
+  "digits": 3,
+  "expected": [
+   335,
+   998
+  ]
+ },
+ {
+  "number": 333,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "inverse",
+  "digits": 3,
+  "expected": [
+   334,
+   999
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "mixed",
+  "digits": 3,
+  "expected": [
+   335,
+   669
+  ]
+ },
+ {
+  "number": 100,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "mixed",
+  "digits": 3,
+  "expected": [
+   434,
+   768
+  ]
+ },
+ {
+  "number": 332,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "mixed",
+  "digits": 3,
+  "expected": [
+   666,
+   668
+  ]
+ },
+ {
+  "number": 333,
+  "offsets": [
+   333,
+   666
+  ],
+  "type": "mixed",
+  "digits": 3,
+  "expected": [
+   667,
+   334
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "direct",
+  "digits": 4,
+  "expected": [
+   1001,
+   2001,
+   3001
+  ]
+ },
+ {
+  "number": 500,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "direct",
+  "digits": 4,
+  "expected": [
+   1500,
+   2500,
+   3500
+  ]
+ },
+ {
+  "number": 999,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "direct",
+  "digits": 4,
+  "expected": [
+   1999,
+   2999,
+   3999
+  ]
+ },
+ {
+  "number": 1000,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "direct",
+  "digits": 4,
+  "expected": [
+   2000,
+   3000,
+   4000
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "inverse",
+  "digits": 4,
+  "expected": [
+   2000,
+   2001,
+   4000
+  ]
+ },
+ {
+  "number": 500,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "inverse",
+  "digits": 4,
+  "expected": [
+   1501,
+   2500,
+   3501
+  ]
+ },
+ {
+  "number": 999,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "inverse",
+  "digits": 4,
+  "expected": [
+   1002,
+   2999,
+   3002
+  ]
+ },
+ {
+  "number": 1000,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "inverse",
+  "digits": 4,
+  "expected": [
+   1001,
+   3000,
+   3001
+  ]
+ },
+ {
+  "number": 1,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "mixed",
+  "digits": 4,
+  "expected": [
+   1002,
+   2003,
+   3004
+  ]
+ },
+ {
+  "number": 500,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "mixed",
+  "digits": 4,
+  "expected": [
+   1501,
+   2502,
+   3503
+  ]
+ },
+ {
+  "number": 999,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "mixed",
+  "digits": 4,
+  "expected": [
+   2000,
+   3001,
+   2002
+  ]
+ },
+ {
+  "number": 1000,
+  "offsets": [
+   1000,
+   2000,
+   3000
+  ],
+  "type": "mixed",
+  "digits": 4,
+  "expected": [
+   2001,
+   3002,
+   3003
+  ]
+ }
+]
