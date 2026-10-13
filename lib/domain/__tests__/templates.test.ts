@@ -42,3 +42,15 @@ test('401 boletos con extras: sin paréntesis', () => {
   const out400 = buildReservedBlock({ ...ctx, folio: null, replacements: [], rejected: [], previousUnpaid: [], tickets: tickets.slice(0, 400) })
   expect(out400).toContain('(60001)')
 })
+
+test('rechazados y previos: un boleto por línea', () => {
+  const c: ReservationContext = {
+    ...ctx, folio: null, tickets: [{ number: 1, extra: [] }], replacements: [],
+    rejected: [5, 6], previousUnpaid: [7, 8],
+  }
+  expect(buildReservedBlock(c)).toBe(
+    '🎟️ *1 BOLETO APARTADO:*\n*00001*\n' +
+    '\n⚠️*Boletos RECHAZADOS:*\n*00005*\n*00006*\n' +
+    '\nAdemás de lo anterior, estos *2* boletos apartados no pagados están a tu nombre:\n*00007*\n*00008*\n'
+  )
+})

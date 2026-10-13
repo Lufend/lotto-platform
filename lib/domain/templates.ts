@@ -42,10 +42,10 @@ export function buildReservedBlock(ctx: ReservationContext): string {
     out += `⚠️Boleto *${fmt(r.original)}* (Apartado por alguien más) reemplazado por *${fmt(r.replacement)}*${extraText(target)}\n`
   }
   if (ctx.rejected.length > 0) {
-    out += `\n⚠️*Boletos RECHAZADOS:*\n${ctx.rejected.map((n) => `*${fmt(n)}*`).join(', ')}\n`
+    out += `\n⚠️*Boletos RECHAZADOS:*\n${ctx.rejected.map((n) => `*${fmt(n)}*\n`).join('')}`
   }
   if (ctx.previousUnpaid.length > 0) {
-    out += `\nAdemás de lo anterior, estos *${ctx.previousUnpaid.length}* boletos apartados no pagados están a tu nombre:\n${ctx.previousUnpaid.map((n) => `*${fmt(n)}*`).join(', ')}\n`
+    out += `\nAdemás de lo anterior, estos *${ctx.previousUnpaid.length}* boletos apartados no pagados están a tu nombre:\n${ctx.previousUnpaid.map((n) => `*${fmt(n)}*\n`).join('')}`
   }
   return out
 }
