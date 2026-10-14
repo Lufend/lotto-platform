@@ -86,16 +86,20 @@ describe('API de lectura', () => {
   })
 
   test('tickets por teléfono y rate limit', async () => {
-    const mine = '10.99.1.1'
+    const mine = ip()
     const path = `/x?raffleId=${t.raffleId}&q=8991234567`
     const res = await handleTickets(req(path, t.tenantId, mine))
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.items.length).toBe(3)
     expect(JSON.stringify(body.items[0].holder)).not.toContain('Lopez')
-    let last = res
-    for (let i = 0; i < 31; i++) last = await handleTickets(req(path, t.tenantId, mine))
-    expect(last.status).toBe(429)
-    expect((await last.json()).error).toBe('rate_limited')
+    // El límite es por cubeta de 1 minuto (30 llamadas): 61 llamadas garantizan un 429 aunque cruce de cubeta.
+    let limited: Response | null = null
+    for (let i = 0; i < 61 && !limited; i++) {
+      const r2 = await handleTickets(req(path, t.tenantId, mine))
+      if (r2.status === 429) limited = r2
+    }
+    expect(limited).not.toBeNull()
+    expect((await limited!.json()).error).toBe('rate_limited')
   })
 })
