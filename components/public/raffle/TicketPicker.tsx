@@ -107,9 +107,10 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sou
         </label>
       ) : null}
 
-      <NumberSearch raffleId={raffle.id} sign={sign} digits={raffle.digits} selected={selectedSet} onToggle={onToggle} />
+      <NumberSearch key={`search-${sign}`} raffleId={raffle.id} sign={sign} digits={raffle.digits} selected={selectedSet} onToggle={onToggle} />
 
       <LuckyMachine
+        key={`machine-${sign}`}
         raffleId={raffle.id}
         sign={sign}
         digits={raffle.digits}

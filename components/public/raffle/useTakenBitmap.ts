@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { bitmapFromBase64 } from '@/lib/domain/bitmap'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { watchRaffleChannel } from '@/lib/realtime/raffle-channel'
 
 const DEBOUNCE_MS = 1_000
 const POLL_MS = 30_000
@@ -60,48 +61,36 @@ export function useTakenBitmap(
     load(raffleId, sign)
   }, [load, raffleId, sign])
 
+  // Carga inicial, sondeo y recarga al volver a la pestaña: por rifa y signo.
   useEffect(() => {
     load(raffleId, sign)
-
-    let debounce: ReturnType<typeof setTimeout> | null = null
-    let staleTimer: ReturnType<typeof setTimeout> | null = null
-    const armStale = () => {
-      staleTimer ??= setTimeout(() => setStale(true), STALE_MS)
-    }
-    const clearStale = () => {
-      if (staleTimer) clearTimeout(staleTimer)
-      staleTimer = null
-      setStale(false)
-    }
-    armStale()
-
     const poll = setInterval(() => load(raffleId, sign), POLL_MS)
     const onVisible = () => {
       if (document.visibilityState === 'visible') load(raffleId, sign)
     }
     document.addEventListener('visibilitychange', onVisible)
-
-    const supabase = createBrowserSupabase()
-    const channel = supabase
-      .channel(`raffle:${raffleId}`)
-      .on('broadcast', { event: 'tickets_changed' }, () => {
-        if (debounce) clearTimeout(debounce)
-        debounce = setTimeout(() => load(raffleId, sign), DEBOUNCE_MS)
-      })
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') clearStale()
-        else armStale()
-      })
-
     return () => {
       ctrl.current?.abort()
-      if (debounce) clearTimeout(debounce)
-      if (staleTimer) clearTimeout(staleTimer)
       clearInterval(poll)
       document.removeEventListener('visibilitychange', onVisible)
-      void supabase.removeChannel(channel)
     }
   }, [load, raffleId, sign])
+
+  // Canal Realtime: solo por rifa (el topic no incluye el signo), recarga el signo actual vía ref.
+  const refreshRef = useRef(refresh)
+  useEffect(() => {
+    refreshRef.current = refresh
+  }, [refresh])
+  useEffect(
+    () =>
+      watchRaffleChannel(createBrowserSupabase(), raffleId, {
+        onChange: () => refreshRef.current(),
+        onStale: setStale,
+        debounceMs: DEBOUNCE_MS,
+        staleMs: STALE_MS,
+      }),
+    [raffleId],
+  )
 
   return { bits: loaded?.key === key ? loaded.bits : null, stale, refresh }
 }

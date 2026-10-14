@@ -42,16 +42,21 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
   const [error, setError] = useState<string | null>(null)
   const frame = useRef<number | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Giro en curso; se cancela al desmontar (p. ej. cambio de signo con key={sign}) para que una
+  // respuesta tardía nunca agregue números de otro signo.
+  const spinCtrl = useRef<AbortController | null>(null)
 
   useEffect(
     () => () => {
+      spinCtrl.current?.abort()
       if (frame.current !== null) cancelAnimationFrame(frame.current)
       if (timer.current !== null) clearTimeout(timer.current)
     },
     [],
   )
 
-  function finish(nums: number[]) {
+  function finish(nums: number[], signal: AbortSignal) {
+    if (signal.aborted) return
     frame.current = null
     setSpinning(false)
     if (nums.length) setReels(formatNumber(nums[nums.length - 1], digits))
@@ -66,6 +71,9 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
       setError('Ya tienes el máximo de boletos por apartado.')
       return
     }
+    spinCtrl.current?.abort()
+    const ac = new AbortController()
+    spinCtrl.current = ac
     setError(null)
     setDrawn([])
     setSpinning(true)
@@ -81,28 +89,30 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
     let nums: number[] = []
     try {
       const ask = Math.min(1000, want + selected.size)
-      const res = await fetch(`/api/raffles/${raffleId}/random?count=${ask}&sign=${sign}`, { cache: 'no-store' })
+      const res = await fetch(`/api/raffles/${raffleId}/random?count=${ask}&sign=${sign}`, { cache: 'no-store', signal: ac.signal })
       const body = (await res.json().catch(() => ({}))) as { numbers?: number[]; message?: string }
       if (!res.ok) throw new Error(body.message ?? 'Ocurrió un error, intenta de nuevo.')
       nums = (body.numbers ?? []).filter((n) => !selected.has(n)).slice(0, want)
       if (nums.length === 0) throw new Error('Ya no hay boletos disponibles.')
     } catch (e) {
+      if (ac.signal.aborted) return
       if (frame.current !== null) cancelAnimationFrame(frame.current)
       frame.current = null
       setSpinning(false)
       setError(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : 'Sin conexión, intenta de nuevo.')
       return
     }
+    if (ac.signal.aborted) return
     const wait = animate ? Math.max(0, SPIN_MS - (performance.now() - start)) : 0
     if (wait === 0) {
       if (frame.current !== null) cancelAnimationFrame(frame.current)
-      finish(nums)
+      finish(nums, ac.signal)
       return
     }
     timer.current = setTimeout(() => {
       timer.current = null
       if (frame.current !== null) cancelAnimationFrame(frame.current)
-      finish(nums)
+      finish(nums, ac.signal)
     }, wait)
   }
 
