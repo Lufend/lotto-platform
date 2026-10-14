@@ -42,6 +42,8 @@ async function main() {
     await time('search exact 1M', () => sql`select search_numbers(${big.raffleId}, 'exact', '123456')`)
     await time('random 1000, 1M/100k taken', () => sql`select random_available(${big.raffleId}, 1000)`)
 
+    await fill(big.tenantId, big.raffleId, 1, 1_000_000, 600_000)
+    await time('random 1000, 1M/~60% taken', () => sql`select random_available(${big.raffleId}, 1000)`)
     await fill(big.tenantId, big.raffleId, 1, 1_000_000, 999_500) // deja ~500 libres
     const [{ n }] = await sql`select count(*)::int as n from tickets where raffle_id = ${big.raffleId}`
     console.log('taken tras llenar:', n)
