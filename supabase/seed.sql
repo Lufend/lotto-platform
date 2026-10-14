@@ -1,11 +1,11 @@
 -- Seed del sitio demo (spec §10). Idempotente: borra y recrea SOLO el cliente `demo`
--- (por slug y por su dominio; el resto cae por `on delete cascade`). Nunca borra otros datos.
+-- (por slug; sus dominios, rifas, etc. caen por `on delete cascade`). Nunca borra otros datos:
+-- si otro cliente ya tuviera `demo.localhost`, el insert falla en vez de quitárselo.
 -- Aplicar con `npm run db:seed` (scripts/apply-seed.ts, lee SUPABASE_DB_URL de .env.test).
 
 begin;
 
 delete from tenants where slug = 'demo';
-delete from tenant_domains where domain = 'demo.localhost';
 
 with t as (
   insert into tenants (slug, name, brand_color, invert_color, phone_country_code, primary_phone)

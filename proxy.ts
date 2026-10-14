@@ -30,6 +30,10 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Excluye estáticos, optimización de imágenes y archivos con extensión.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.[a-zA-Z0-9]+$).*)'],
+  // Corre en todas las rutas (incluidas las que llevan punto, p. ej. `/boleto.v2`) para que
+  // ningún `x-tenant-id` enviado por el navegador llegue a la app. Solo se excluyen
+  // estáticos de Next y archivos de `public/` con extensiones de asset conocidas.
+  matcher: [
+    '/((?!_next/static|_next/image|favicon\\.ico$|.*\\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|map|woff2?|ttf)$).*)',
+  ],
 }

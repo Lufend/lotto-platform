@@ -32,13 +32,23 @@ export function normalizeHost(host: string): string {
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 /**
+ * Reglas de host de desarrollo (`<slug>.localhost`, `localhost?tenant=`): activas fuera de
+ * producción o con `ALLOW_DEV_TENANT_HOSTS=true`. En producción saltarían el mapeo dominio→cliente.
+ */
+export function devTenantHostsEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEV_TENANT_HOSTS === 'true'
+}
+
+/**
  * Decide cómo buscar el cliente para un Host (spec §2.1), en este orden:
  * `platformDomain` → plataforma; `<slug>.localhost` → slug; `localhost?tenant=<slug>` → slug;
- * cualquier otro → dominio normalizado.
+ * cualquier otro → dominio normalizado. Las reglas de slug solo aplican si
+ * `devTenantHostsEnabled()`; si no, esos hosts se buscan como dominio normal.
  */
 export function hostToLookup(host: string, search: URLSearchParams, platformDomain: string): TenantLookup {
   const h = normalizeHost(host)
   if (platformDomain && h === normalizeHost(platformDomain)) return { kind: 'platform' }
+  if (!devTenantHostsEnabled()) return { kind: 'domain', domain: h }
   if (h.endsWith('.localhost')) {
     const slug = h.slice(0, -'.localhost'.length)
     if (slug && !slug.includes('.')) return { kind: 'slug', slug }

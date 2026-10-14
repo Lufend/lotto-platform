@@ -31,3 +31,20 @@ test('hostToLookup: dominio propio → domain normalizado', () => {
   // localhost sin ?tenant= no tiene cliente: se busca como dominio (no existirá)
   expect(hostToLookup('localhost:3000', none(), 'panel.app')).toEqual({ kind: 'domain', domain: 'localhost' })
 })
+
+describe('hosts de desarrollo solo fuera de producción', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  test('en producción sin flag, *.localhost y ?tenant= caen a búsqueda por dominio', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('ALLOW_DEV_TENANT_HOSTS', '')
+    expect(hostToLookup('demo.localhost', none(), 'panel.app')).toEqual({ kind: 'domain', domain: 'demo.localhost' })
+    expect(hostToLookup('localhost:3000', new URLSearchParams('tenant=demo'), 'panel.app')).toEqual({ kind: 'domain', domain: 'localhost' })
+  })
+
+  test('en producción con ALLOW_DEV_TENANT_HOSTS=true siguen activos', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('ALLOW_DEV_TENANT_HOSTS', 'true')
+    expect(hostToLookup('demo.localhost', none(), 'panel.app')).toEqual({ kind: 'slug', slug: 'demo' })
+  })
+})
