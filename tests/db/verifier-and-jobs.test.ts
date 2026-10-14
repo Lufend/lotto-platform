@@ -1,0 +1,191 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { createTenant, sql } from './helpers'
+
+const usedIps: string[] = []
+const runId = Math.floor(Math.random() * 200) + 20
+let ipSeq = 0
+const nextIp = () => {
+  ipSeq++
+  const ip = `197.${runId}.${Math.floor(ipSeq / 250)}.${ipSeq % 250}`
+  usedIps.push(ip)
+  return ip
+}
+const rndPhone = () => '88' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0')
+
+type Tenant = Awaited<ReturnType<typeof createTenant>>
+const tenants: Tenant[] = []
+async function tenant(opts: Parameters<typeof createTenant>[0] = {}) {
+  const t = await createTenant(opts)
+  tenants.push(t)
+  return t
+}
+
+afterAll(async () => {
+  for (const t of tenants) {
+    await sql`delete from rate_limits where key like ${'proof:phone:' + t.tenantId + ':%'} or key like ${'reserve:phone:' + t.tenantId + ':%'}`
+    await t.cleanup()
+  }
+  const keys = usedIps.flatMap((ip) => [`reserve:ip:${ip}`, `lookup:ip:${ip}`])
+  if (keys.length) await sql`delete from rate_limits where key = any(${keys})`
+  await sql.end()
+})
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function reserve(t: Tenant, numbers: number[], phone = rndPhone(), name = 'Juan', last = 'Pérez'): Promise<any> {
+  const p = {
+    tenant_id: t.tenantId, raffle_id: t.raffleId, phone, name, last_name: last, state: 'TAMAULIPAS',
+    numbers, sign: null, source: null, idempotency_key: randomUUID(),
+  }
+  const r = await sql`select reserve_tickets(${sql.json(p as any)}, ${nextIp()}) as r`
+  return { ...r[0].r, phone }
+}
+const err = async (p: Promise<unknown>) => p.then(() => null, (e: Error) => e.message)
+
+describe('mask_name', () => {
+  const q = async (s: string | null) => (await sql`select mask_name(${s}) as m`)[0].m
+  test('enmascara', async () => {
+    expect(await q('JUAN')).toBe('JUA***')
+    expect(await q('JO')).toBe('JO***')
+    expect(await q('ÑOÑO')).toBe('ÑOÑ***')
+    expect(await q('')).toBe('')
+    expect(await q(null)).toBe('')
+  })
+})
+
+describe('lookup_tickets', () => {
+  let t: Tenant
+  let phone: string
+  beforeAll(async () => {
+    t = await tenant()
+    const r = await reserve(t, [10, 20])
+    phone = r.phone
+  })
+  const lookup = (q: string, cursor: number | null = null, ip: string | null = nextIp(), tid = t.tenantId): Promise<any> =>
+    sql`select lookup_tickets(${tid}, ${t.raffleId}, ${q}, ${cursor}, ${ip}) as r`.then((x) => x[0].r)
+
+  test('por teléfono, enmascarado', async () => {
+    const r = await lookup(phone)
+    expect(r.items.map((i: any) => i.number)).toEqual([10, 20])
+    expect(r.items[0].holder).toBe('Jua*** Pér***')
+    expect(r.items[0].status).toBe('reserved')
+    expect(JSON.stringify(r)).not.toContain(phone)
+    expect(r.next_cursor).toBeNull()
+  })
+  test('por número', async () => {
+    const r = await lookup('10')
+    expect(r.items).toHaveLength(1)
+    expect(r.items[0].number).toBe(10)
+    expect((await lookup('11')).items).toEqual([])
+  })
+  test('entrada inválida y otro tenant', async () => {
+    expect(await err(lookup('abc'))).toMatch(/invalid_input/)
+    const other = await tenant()
+    expect(await err(lookup('10', null, nextIp(), other.tenantId))).toMatch(/not_found/)
+  })
+  test('paginación por cursor', async () => {
+    const own = await tenant()
+    const ph = rndPhone()
+    const [c] = await sql`insert into contacts(tenant_id, phone, name, last_name) values (${own.tenantId}, ${ph}, 'Ana', 'Lopez') returning id`
+    const [res] = await sql`insert into reservations(tenant_id, raffle_id, contact_id, idempotency_key) values (${own.tenantId}, ${own.raffleId}, ${c.id}, ${randomUUID()}) returning id`
+    await sql`insert into tickets(raffle_id, sign, number, tenant_id, reservation_id, contact_id, status)
+      select ${own.raffleId}, 0, n, ${own.tenantId}, ${res.id}, ${c.id}, 'reserved' from generate_series(1, 501) n`
+    const q = (cur: number | null): Promise<any> =>
+      sql`select lookup_tickets(${own.tenantId}, ${own.raffleId}, ${ph}, ${cur}, ${nextIp()}) as r`.then((x) => x[0].r)
+    const p1 = await q(null)
+    expect(p1.items).toHaveLength(500)
+    expect(p1.next_cursor).toBe(500)
+    const p2 = await q(p1.next_cursor)
+    expect(p2.items.map((i: any) => i.number)).toEqual([501])
+    expect(p2.next_cursor).toBeNull()
+  })
+  test('límite 30/min por IP', async () => {
+    const ip = nextIp()
+    const rs = []
+    for (let i = 0; i < 31; i++) rs.push(await err(lookup('10', null, ip)))
+    expect(rs.slice(0, 30).every((x) => x === null)).toBe(true)
+    expect(rs[30]).toMatch(/rate_limited/)
+  })
+})
+
+describe('attach_proof', () => {
+  let t: Tenant
+  beforeAll(async () => {
+    t = await tenant()
+  })
+  const attach = (phone: string, path = 'p/x.jpg', tid = t.tenantId): Promise<any> =>
+    sql`select attach_proof(${tid}, ${t.raffleId}, ${phone}, ${path}) as id`.then((x) => x[0].id)
+
+  test('mueve a in_review y crea comprobante pending; segunda subida ok', async () => {
+    const r = await reserve(t, [30, 31])
+    const id = await attach(r.phone)
+    const [p] = await sql`select status, contact_id, storage_path from payment_proofs where id = ${id}`
+    expect(p.status).toBe('pending')
+    const tk = await sql`select status from tickets where reservation_id = ${r.reservation_id}`
+    expect(tk.every((x) => x.status === 'in_review')).toBe(true)
+    const id2 = await attach(r.phone, 'p/y.jpg')
+    expect(id2).not.toBe(id)
+  })
+  test('sin apartados → no_reserved_tickets', async () => {
+    expect(await err(attach(rndPhone()))).toMatch(/no_reserved_tickets/)
+  })
+  test('teléfono inválido y tenant ajeno', async () => {
+    expect(await err(attach('123'))).toMatch(/invalid_input/)
+    const other = await tenant()
+    expect(await err(attach(rndPhone(), 'p/z.jpg', other.tenantId))).toMatch(/not_found/)
+  })
+  test('límite 5 por 10 min', async () => {
+    const r = await reserve(t, [40])
+    const rs = []
+    for (let i = 0; i < 6; i++) rs.push(await err(attach(r.phone)))
+    expect(rs.slice(0, 5).every((x) => x === null)).toBe(true)
+    expect(rs[5]).toMatch(/rate_limited/)
+  })
+})
+
+describe('release_expired', () => {
+  test('libera solo reserved vencidos', async () => {
+    const t = await tenant()
+    const a = await reserve(t, [1, 2])
+    const b = await reserve(t, [3, 4])
+    const c = await reserve(t, [5])
+    await sql`update reservations set expires_at = now() - interval '1 minute' where id = any(${[a.reservation_id, b.reservation_id]})`
+    await sql`update tickets set status = 'in_review' where reservation_id = ${b.reservation_id}`
+    const [{ n }] = await sql`select release_expired() as n`
+    expect(n).toBeGreaterThanOrEqual(2)
+    expect(await sql`select 1 from tickets where reservation_id = ${a.reservation_id}`).toHaveLength(0)
+    const rel = await sql`select number, reason, released_by, status from released_tickets where reservation_id = ${a.reservation_id} order by number`
+    expect(rel.map((x) => x.number)).toEqual([1, 2])
+    expect(rel.every((x) => x.reason === 'expired' && x.released_by === null && x.status === 'reserved')).toBe(true)
+    expect(await sql`select 1 from tickets where reservation_id = ${b.reservation_id}`).toHaveLength(2)
+    expect(await sql`select 1 from tickets where reservation_id = ${c.reservation_id}`).toHaveLength(1)
+  })
+  test('reservation_minutes null nunca vence', async () => {
+    const t = await tenant()
+    await sql`update raffles set reservation_minutes = null where id = ${t.raffleId}`
+    const r = await reserve(t, [7])
+    const [res] = await sql`select expires_at from reservations where id = ${r.reservation_id}`
+    expect(res.expires_at).toBeNull()
+    await sql`select release_expired()`
+    expect(await sql`select 1 from tickets where reservation_id = ${r.reservation_id}`).toHaveLength(1)
+  })
+  test('purge_rate_limits borra ventanas de más de 1 día', async () => {
+    const key = 'purge:test:' + randomUUID()
+    await sql`insert into rate_limits(key, window_start, count) values (${key}, now() - interval '2 days', 1), (${key}, now(), 1)`
+    await sql`select purge_rate_limits()`
+    const rows = await sql`select 1 from rate_limits where key = ${key}`
+    expect(rows).toHaveLength(1)
+    await sql`delete from rate_limits where key = ${key}`
+  })
+})
+
+describe('infraestructura', () => {
+  test('cron jobs y buckets', async () => {
+    const jobs = await sql`select jobname, schedule from cron.job where jobname in ('release-expired', 'purge-rate-limits') order by jobname`
+    expect(jobs.map((j) => j.jobname)).toEqual(['purge-rate-limits', 'release-expired'])
+    expect(jobs.find((j) => j.jobname === 'release-expired')!.schedule).toBe('*/5 * * * *')
+    const b = await sql`select id, public, file_size_limit from storage.buckets where id in ('proofs', 'public-assets') order by id`
+    expect(b.map((x) => [x.id, x.public])).toEqual([['proofs', false], ['public-assets', true]])
+    expect(Number(b[0].file_size_limit)).toBe(10485760)
+  })
+})
