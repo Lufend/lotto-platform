@@ -1,0 +1,41 @@
+import { notFound, redirect } from 'next/navigation'
+import { getTenant } from '@/lib/tenant'
+import { getPublicRaffleByCode, getTenantConfig, isRaffleClosed } from '@/lib/public-data'
+import { slugCandidates } from '@/lib/domain/slugs'
+import { RaffleList } from '@/components/public/raffle/RaffleList'
+import { Verifier } from '@/components/public/raffle/Verifier'
+import { TicketView } from '@/components/public/raffle/TicketView'
+import { ThankYou } from '@/components/public/ThankYou'
+
+function first(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v
+}
+
+/** Despacha `/{CODE}-{lista|verificador|boleto|gracias}`; el alias de origen solo si el cliente lo habilita. */
+export default async function RafflePage({ params, searchParams }: PageProps<'/[slug]'>) {
+  const { slug } = await params
+  const query = await searchParams
+  const tenant = await getTenant()
+  const config = await getTenantConfig(tenant.id)
+  const candidates = slugCandidates(decodeURIComponent(slug))
+  for (const c of candidates) {
+    const isAlias = c !== candidates[0]
+    if (isAlias && !config.settings.source_aliases_enabled) continue
+    const raffle = await getPublicRaffleByCode(tenant.id, c.code)
+    if (!raffle) continue
+    switch (c.page) {
+      case 'lista':
+        if (isRaffleClosed(raffle)) redirect('/cerrado')
+        return <RaffleList raffle={raffle} source={c.source} />
+      case 'verificador':
+        return <Verifier raffle={raffle} />
+      case 'boleto': {
+        const n = Number.parseInt(first(query.n) ?? '', 10)
+        return <TicketView raffle={raffle} number={Number.isInteger(n) && n >= 0 ? n : null} />
+      }
+      case 'gracias':
+        return <ThankYou code={raffle.code} folio={first(query.folio)} />
+    }
+  }
+  notFound()
+}
