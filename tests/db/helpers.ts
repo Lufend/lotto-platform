@@ -9,7 +9,7 @@ export type Tx = postgres.TransactionSql
 
 /**
  * Crea un tenant aleatorio (dominio `<slug>.test`) con rifa T001 (1000 boletos,
- * 5 dígitos, start_from 1), paquetes S245 de 1 y 10, 2 vendedores en rotación y
+ * 5 dígitos, start_from 1), paquetes de precio S245 (1 boleto = 59, 10 boletos = 590), 2 vendedores en rotación y
  * reservation_minutes 60. `cleanup()` borra el tenant (cascade).
  */
 export async function createTenant(opts: { name?: string; slug?: string } = {}): Promise<{
@@ -28,7 +28,7 @@ export async function createTenant(opts: { name?: string; slug?: string } = {}):
     returning id`
   const raffleId = r.id as string
   await sql`insert into raffle_price_packages(tenant_id, raffle_id, qty, total)
-    values (${tenantId}, ${raffleId}, 1, 245), (${tenantId}, ${raffleId}, 10, 245)`
+    values (${tenantId}, ${raffleId}, 1, 59), (${tenantId}, ${raffleId}, 10, 590)`
   const sellers = await sql`insert into sellers(tenant_id, name, phone, in_rotation, sort_order)
     values (${tenantId}, 'Vendedor 1', '8990000001', true, 1), (${tenantId}, 'Vendedor 2', '8990000002', true, 2)
     returning id`

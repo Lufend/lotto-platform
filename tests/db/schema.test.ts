@@ -26,6 +26,17 @@ describe('esquema principal', () => {
     }
   })
 
+  test('createTenant siembra paquetes S245 {1:59, 10:590}', async () => {
+    const t = await createTenant()
+    try {
+      const rows = await sql`select qty, total::float8 as total from raffle_price_packages
+        where raffle_id = ${t.raffleId} order by qty`
+      expect(Object.fromEntries(rows.map((r) => [r.qty, r.total]))).toEqual({ 1: 59, 10: 590 })
+    } finally {
+      await t.cleanup()
+    }
+  })
+
   test('código de rifa único sin mayúsculas', async () => {
     const t = await createTenant()
     try {
