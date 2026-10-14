@@ -12,7 +12,7 @@ export type Tx = postgres.TransactionSql
  * 5 dígitos, start_from 1), paquetes de precio S245 (1 boleto = 59, 10 boletos = 590), 2 vendedores en rotación y
  * reservation_minutes 60. `cleanup()` borra el tenant (cascade).
  */
-export async function createTenant(opts: { name?: string; slug?: string; startFrom?: number; totalTickets?: number } = {}): Promise<{
+export async function createTenant(opts: { name?: string; slug?: string; startFrom?: number; totalTickets?: number; digits?: number } = {}): Promise<{
   tenantId: string
   raffleId: string
   cleanup(): Promise<void>
@@ -24,7 +24,7 @@ export async function createTenant(opts: { name?: string; slug?: string; startFr
     values (${tenantId}, ${slug + '.test'}, true, now())`
   const [r] = await sql`insert into raffles(tenant_id, code, name, title, total_tickets, digits, start_from,
       date_mode, is_active, is_ready_for_sale, opportunity_type, reservation_minutes)
-    values (${tenantId}, 'T001', 'T001', 'Rifa de prueba', ${opts.totalTickets ?? 1000}, 5, ${opts.startFrom ?? 1}, 'SOLD_OUT', true, true, 'direct', 60)
+    values (${tenantId}, 'T001', 'T001', 'Rifa de prueba', ${opts.totalTickets ?? 1000}, ${opts.digits ?? 5}, ${opts.startFrom ?? 1}, 'SOLD_OUT', true, true, 'direct', 60)
     returning id`
   const raffleId = r.id as string
   await sql`insert into raffle_price_packages(tenant_id, raffle_id, qty, total)
