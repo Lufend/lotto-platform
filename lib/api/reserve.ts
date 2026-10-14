@@ -27,7 +27,7 @@ const BodySchema = z.object({
 })
 
 export type ReserveBody = z.infer<typeof BodySchema>
-export type ReserveNext = { kind: 'whatsapp'; url: string } | { kind: 'redirect'; url: string }
+export type ReserveNext = { kind: 'whatsapp'; url: string } | { kind: 'redirect'; url: string } | null
 
 const RETRYABLE = new Set(['40P01', '40001'])
 
@@ -53,16 +53,16 @@ function reservedAtLabel(now: Date, timeZone: string | null): string | null {
 function nextStep(input: {
   raffle: PublicRaffle
   settings: TenantSettings
-  result: ReserveResult
+  first: number
+  folio: string
   waUrl: () => string
-}): ReserveNext {
-  const { raffle, settings, result } = input
-  const first = result.ok[0] ?? result.replaced[0]?.replacement
-  const ticketUrl = first === undefined ? `/${raffle.code}-boleto` : `/${raffle.code}-boleto?n=${first}`
+}): NonNullable<ReserveNext> {
+  const { raffle, settings } = input
+  const ticketUrl = `/${raffle.code}-boleto?n=${input.first}`
   if (raffle.is_free && !raffle.free_redirect_whatsapp) return { kind: 'redirect', url: ticketUrl }
   switch (settings.after_reserve) {
     case 'thank_you':
-      return { kind: 'redirect', url: `/${raffle.code}-gracias?folio=${encodeURIComponent(result.folio)}` }
+      return { kind: 'redirect', url: `/${raffle.code}-gracias?folio=${encodeURIComponent(input.folio)}` }
     case 'ticket':
       return { kind: 'redirect', url: ticketUrl }
     default:
@@ -126,6 +126,10 @@ export async function handleReserve(req: Request): Promise<Response> {
   if (error && RETRYABLE.has(String(error.code))) ({ data, error } = await call())
   if (error) return fail(rpcErrorCode(error))
   const result = data as ReserveResult
+  // Nada apartado (todo rechazado): sin folio ni siguiente paso; la UI muestra los rechazados.
+  const first = result.ok[0] ?? result.replaced[0]?.replacement
+  if (first === undefined || result.folio === null) return json({ result, next: null })
+  const folio = result.folio
 
   let config: Awaited<typeof extras>
   try {
@@ -139,7 +143,8 @@ export async function handleReserve(req: Request): Promise<Response> {
   const next = nextStep({
     raffle,
     settings,
-    result,
+    first,
+    folio,
     waUrl: () => {
       const message = buildReservationMessage({
         template: templates.reservation,

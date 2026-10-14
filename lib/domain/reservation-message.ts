@@ -3,8 +3,9 @@ import { renderTemplate, type ReservationContext } from './templates'
 import { signName } from './signs'
 
 export type ReserveResult = {
-  reservation_id: string
-  folio: string
+  /** null cuando la RPC no apartó nada (todo en `rejected`). */
+  reservation_id: string | null
+  folio: string | null
   ok: number[]
   replaced: { original: number; replacement: number }[]
   rejected: number[]

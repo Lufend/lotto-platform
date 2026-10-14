@@ -1,9 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createTenant, sql } from './helpers'
 import { handleReserve } from '@/lib/api/reserve'
-
-// `loadPublicTenant` usa `'use cache'` + cacheLife/cacheTag, que fuera de Next lanzan.
-vi.mock('next/cache', () => ({ cacheLife: () => {}, cacheTag: () => {} }))
 
 afterAll(async () => {
   await sql.end()
@@ -95,6 +92,20 @@ describe('API de apartado', () => {
     expect(result.replaced).toHaveLength(1)
     expect(result.replaced[0].original).toBe(50)
     expect(decodeURIComponent(next.url)).toContain('reemplazado por')
+  })
+
+  test('sin reemplazo y número ya tomado → 200, next null, sin folio', async () => {
+    const r = await tenant()
+    await sql`update tenants set settings = settings || ${sql.json({ replace_taken_numbers: false })} where id = ${r.tenantId}`
+    expect((await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [60] })))).status).toBe(200)
+    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [60] })))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const { result, next } = await res.json()
+    expect(next).toBeNull()
+    expect(result.rejected).toContain(60)
+    expect(result.ok).toEqual([])
+    expect(result.folio).toBeNull()
   })
 
   test("after_reserve 'thank_you' → redirect a gracias con folio", async () => {

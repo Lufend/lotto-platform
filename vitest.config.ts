@@ -29,7 +29,7 @@ export default defineConfig({
           // El pooler de sesión de Supabase limita a 15 clientes: los archivos corren en serie.
           fileParallelism: false,
           // dotenv/config no falla si .env.test no existe
-          setupFiles: ['dotenv/config'],
+          setupFiles: ['dotenv/config', './tests/db/setup-next-cache.ts'],
         },
       },
     ],
