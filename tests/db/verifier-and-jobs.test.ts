@@ -134,6 +134,14 @@ describe('attach_proof', () => {
     const other = await tenant()
     expect(await err(attach(rndPhone(), 'p/z.jpg', other.tenantId))).toMatch(/not_found/)
   })
+  test('boletos ya liberados → no_reserved_tickets y sin comprobante huérfano', async () => {
+    const r = await reserve(t, [50])
+    await sql`update reservations set expires_at = now() - interval '1 minute' where id = ${r.reservation_id}`
+    await sql`select release_expired()`
+    expect(await err(attach(r.phone))).toMatch(/no_reserved_tickets/)
+    const [{ n }] = await sql`select count(*)::int as n from payment_proofs where raffle_id = ${t.raffleId} and storage_path = 'p/x.jpg' and contact_id = (select id from contacts where tenant_id = ${t.tenantId} and phone = ${r.phone})`
+    expect(n).toBe(0)
+  })
   test('límite 5 por 10 min', async () => {
     const r = await reserve(t, [40])
     const rs = []
@@ -144,6 +152,24 @@ describe('attach_proof', () => {
 })
 
 describe('release_expired', () => {
+  test('rifa por signo: libera ambos signos', async () => {
+    const t = await tenant()
+    await sql`update raffles set is_sign = true where id = ${t.raffleId}`
+    const mk = async (sign: number) => {
+      const p = { tenant_id: t.tenantId, raffle_id: t.raffleId, phone: rndPhone(), name: 'Ana', last_name: 'Lopez',
+        state: 'TAMAULIPAS', numbers: [9], sign, source: null, idempotency_key: randomUUID() }
+      return (await sql`select reserve_tickets(${sql.json(p as any)}, ${nextIp()}) as r`)[0].r
+    }
+    const a = await mk(1)
+    const b = await mk(2)
+    await sql`update reservations set expires_at = now() - interval '1 minute' where id = any(${[a.reservation_id, b.reservation_id]})`
+    const [{ n }] = await sql`select release_expired() as n`
+    expect(n).toBeGreaterThanOrEqual(2)
+    const rel = await sql`select sign from released_tickets where raffle_id = ${t.raffleId} order by sign`
+    expect(rel.map((x) => x.sign)).toEqual([1, 2])
+    expect(await sql`select 1 from tickets where raffle_id = ${t.raffleId}`).toHaveLength(0)
+  })
+
   test('libera solo reserved vencidos', async () => {
     const t = await tenant()
     const a = await reserve(t, [1, 2])
