@@ -132,7 +132,12 @@ describe('vistas públicas', () => {
     const pa = await asAnon((tx) => tx`select bank from public_payment_accounts where tenant_id = ${a.tenantId}`)
     expect(pa.map((p) => p.bank)).toEqual(['BBVA'])
     expect(await asAnon((tx) => tx`select slug from public_tenant where id = ${a.tenantId}`)).toHaveLength(1)
-    expect(await asAnon((tx) => tx`select 1 from public_covers`)).toBeDefined()
+    const [cvA] = await sql`insert into covers(tenant_id, image_url) values (${a.tenantId}, 'a.jpg') returning id`
+    const [cvB] = await sql`insert into covers(tenant_id, image_url) values (${b.tenantId}, 'b.jpg') returning id`
+    await sql`update tenants set status = 'suspended' where id = ${b.tenantId}`
+    const covers = await asAnon((tx) => tx`select id from public_covers where id in (${cvA.id}, ${cvB.id})`)
+    expect(covers.map((c) => c.id)).toEqual([cvA.id])
+    await sql`update tenants set status = 'active' where id = ${b.tenantId}`
   })
 
   test('tenant suspendido no aparece en vistas públicas', async () => {

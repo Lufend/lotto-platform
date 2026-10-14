@@ -26,7 +26,7 @@ afterAll(async () => {
     await sql`delete from rate_limits where key like ${'proof:phone:' + t.tenantId + ':%'} or key like ${'reserve:phone:' + t.tenantId + ':%'}`
     await t.cleanup()
   }
-  const keys = usedIps.flatMap((ip) => [`reserve:ip:${ip}`, `lookup:ip:${ip}`])
+  const keys = [...usedIps.flatMap((ip) => [`reserve:ip:${ip}`, `lookup:ip:${ip}`]), 'lookup:ip:unknown']
   if (keys.length) await sql`delete from rate_limits where key = any(${keys})`
   await sql.end()
 })
@@ -108,12 +108,26 @@ describe('lookup_tickets', () => {
   })
 })
 
+describe('lookup_tickets sin IP', () => {
+  test('IP nula comparte el cubo unknown y se limita', async () => {
+    const t = await tenant()
+    await sql`delete from rate_limits where key = 'lookup:ip:unknown'`
+    const rs: (string | null)[] = []
+    for (let i = 0; i < 31; i++) {
+      rs.push(await err(sql`select lookup_tickets(${t.tenantId}, ${t.raffleId}, '10', ${null}, ${null}) as r`))
+    }
+    expect(rs.slice(0, 30).every((x) => x === null)).toBe(true)
+    expect(rs[30]).toMatch(/rate_limited/)
+  })
+})
+
 describe('attach_proof', () => {
   let t: Tenant
   beforeAll(async () => {
     t = await tenant()
   })
-  const attach = (phone: string, path = 'p/x.jpg', tid = t.tenantId): Promise<any> =>
+  const pth = (f: string) => `${t.tenantId}/${t.raffleId}/${f}`
+  const attach = (phone: string, path = pth('x.jpg'), tid = t.tenantId): Promise<any> =>
     sql`select attach_proof(${tid}, ${t.raffleId}, ${phone}, ${path}) as id`.then((x) => x[0].id)
 
   test('mueve a in_review y crea comprobante pending; segunda subida ok', async () => {
@@ -123,7 +137,7 @@ describe('attach_proof', () => {
     expect(p.status).toBe('pending')
     const tk = await sql`select status from tickets where reservation_id = ${r.reservation_id}`
     expect(tk.every((x) => x.status === 'in_review')).toBe(true)
-    const id2 = await attach(r.phone, 'p/y.jpg')
+    const id2 = await attach(r.phone, pth('y.jpg'))
     expect(id2).not.toBe(id)
   })
   test('sin apartados → no_reserved_tickets', async () => {
@@ -132,14 +146,22 @@ describe('attach_proof', () => {
   test('teléfono inválido y tenant ajeno', async () => {
     expect(await err(attach('123'))).toMatch(/invalid_input/)
     const other = await tenant()
-    expect(await err(attach(rndPhone(), 'p/z.jpg', other.tenantId))).toMatch(/not_found/)
+    expect(await err(attach(rndPhone(), pth('z.jpg'), other.tenantId))).toMatch(/not_found/)
   })
   test('boletos ya liberados → no_reserved_tickets y sin comprobante huérfano', async () => {
     const r = await reserve(t, [50])
     await sql`update reservations set expires_at = now() - interval '1 minute' where id = ${r.reservation_id}`
     await sql`select release_expired()`
     expect(await err(attach(r.phone))).toMatch(/no_reserved_tickets/)
-    const [{ n }] = await sql`select count(*)::int as n from payment_proofs where raffle_id = ${t.raffleId} and storage_path = 'p/x.jpg' and contact_id = (select id from contacts where tenant_id = ${t.tenantId} and phone = ${r.phone})`
+    const [{ n }] = await sql`select count(*)::int as n from payment_proofs where raffle_id = ${t.raffleId} and storage_path = ${pth('x.jpg')} and contact_id = (select id from contacts where tenant_id = ${t.tenantId} and phone = ${r.phone})`
+    expect(n).toBe(0)
+  })
+  test('ruta con prefijo incorrecto → invalid_input y sin comprobante', async () => {
+    const r = await reserve(t, [60])
+    for (const bad of ['p/x.jpg', `proofs/${t.tenantId}/${t.raffleId}/x.jpg`, `${t.tenantId}/${randomUUID()}/x.jpg`, `${randomUUID()}/${t.raffleId}/x.jpg`]) {
+      expect(await err(attach(r.phone, bad))).toMatch(/invalid_input/)
+    }
+    const [{ n }] = await sql`select count(*)::int as n from payment_proofs where raffle_id = ${t.raffleId} and contact_id = (select id from contacts where tenant_id = ${t.tenantId} and phone = ${r.phone})`
     expect(n).toBe(0)
   })
   test('límite 5 por 10 min', async () => {
@@ -185,6 +207,20 @@ describe('release_expired', () => {
     expect(rel.every((x) => x.reason === 'expired' && x.released_by === null && x.status === 'reserved')).toBe(true)
     expect(await sql`select 1 from tickets where reservation_id = ${b.reservation_id}`).toHaveLength(2)
     expect(await sql`select 1 from tickets where reservation_id = ${c.reservation_id}`).toHaveLength(1)
+  })
+  test('expires_at se anula en reservas vencidas sin boletos reserved', async () => {
+    const t = await tenant()
+    const a = await reserve(t, [11])
+    const b = await reserve(t, [12])
+    await sql`update reservations set expires_at = now() - interval '1 minute' where id = any(${[a.reservation_id, b.reservation_id]})`
+    await sql`update tickets set status = 'in_review' where reservation_id = ${b.reservation_id}`
+    await sql`select release_expired()`
+    const [ra] = await sql`select expires_at from reservations where id = ${a.reservation_id}`
+    const [rb] = await sql`select expires_at from reservations where id = ${b.reservation_id}`
+    expect(ra.expires_at).toBeNull()
+    expect(rb.expires_at).toBeNull()
+    const tk = await sql`select status from tickets where reservation_id = ${b.reservation_id}`
+    expect(tk.map((x) => x.status)).toEqual(['in_review'])
   })
   test('reservation_minutes null nunca vence', async () => {
     const t = await tenant()
