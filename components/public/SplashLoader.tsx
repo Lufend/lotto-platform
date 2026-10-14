@@ -17,7 +17,7 @@ export function SplashLoader({ logoUrl, initial }: { logoUrl: string | null; ini
   }, [])
   if (hidden) return null
   return (
-    <div role="status" aria-label="Cargando" className="fixed inset-0 z-50 flex items-center justify-center bg-white">
+    <div role="status" aria-label="Cargando" className="splash fixed inset-0 z-50 flex items-center justify-center bg-white">
       {logoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- logo en dominio externo configurable por cliente
         <img src={logoUrl} alt="" className="h-24 w-24 animate-spin rounded-full object-contain" />

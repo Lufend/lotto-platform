@@ -1,4 +1,5 @@
 import 'server-only'
+import { cache } from 'react'
 import { createPublicClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { parseSettings, type TenantSettings } from '@/lib/tenant-settings'
@@ -60,7 +61,7 @@ function fail(what: string, message: string): never {
 }
 
 /** Settings (con defaults) y plantillas del cliente. Usa service role: `tenants` no es público. */
-export async function getTenantConfig(tenantId: string): Promise<TenantConfig> {
+async function getTenantConfigImpl(tenantId: string): Promise<TenantConfig> {
   const { data, error } = await createServiceClient()
     .from('tenants')
     .select('settings, templates')
@@ -76,7 +77,7 @@ export async function getTenantConfig(tenantId: string): Promise<TenantConfig> {
 }
 
 /** Rifas visibles del cliente, la de sorteo más reciente primero (sin fecha al final). */
-export async function listPublicRaffles(tenantId: string): Promise<PublicRaffle[]> {
+async function listPublicRafflesImpl(tenantId: string): Promise<PublicRaffle[]> {
   const { data, error } = await createPublicClient()
     .from('public_raffles')
     .select(RAFFLE_COLUMNS)
@@ -87,7 +88,7 @@ export async function listPublicRaffles(tenantId: string): Promise<PublicRaffle[
 }
 
 /** Rifa por código, sin distinguir mayúsculas pero con coincidencia exacta (se escapan % _ \). */
-export async function getPublicRaffleByCode(tenantId: string, code: string): Promise<PublicRaffle | null> {
+async function getPublicRaffleByCodeImpl(tenantId: string, code: string): Promise<PublicRaffle | null> {
   const pattern = code.replace(/[\\%_]/g, (c) => '\\' + c)
   const { data, error } = await createPublicClient()
     .from('public_raffles')
@@ -100,7 +101,7 @@ export async function getPublicRaffleByCode(tenantId: string, code: string): Pro
   return rows.find((r) => r.code === code) ?? rows.find((r) => r.code.toLowerCase() === code.toLowerCase()) ?? null
 }
 
-export async function getPublicRaffleById(tenantId: string, raffleId: string): Promise<PublicRaffle | null> {
+async function getPublicRaffleByIdImpl(tenantId: string, raffleId: string): Promise<PublicRaffle | null> {
   const { data, error } = await createPublicClient()
     .from('public_raffles')
     .select(RAFFLE_COLUMNS)
@@ -111,7 +112,7 @@ export async function getPublicRaffleById(tenantId: string, raffleId: string): P
   return (data as unknown as PublicRaffle | null) ?? null
 }
 
-export async function getPricePackages(raffleId: string): Promise<PricePackage[]> {
+async function getPricePackagesImpl(raffleId: string): Promise<PricePackage[]> {
   const { data, error } = await createPublicClient()
     .from('public_price_packages')
     .select('qty, total')
@@ -121,7 +122,7 @@ export async function getPricePackages(raffleId: string): Promise<PricePackage[]
   return (data ?? []).map((p) => ({ qty: Number(p.qty), total: Number(p.total) }))
 }
 
-export async function getCovers(tenantId: string): Promise<{ id: string; image_url: string; raffle_id: string | null }[]> {
+async function getCoversImpl(tenantId: string): Promise<{ id: string; image_url: string; raffle_id: string | null }[]> {
   const { data, error } = await createPublicClient()
     .from('public_covers')
     .select('id, image_url, raffle_id')
@@ -131,7 +132,7 @@ export async function getCovers(tenantId: string): Promise<{ id: string; image_u
   return (data ?? []) as { id: string; image_url: string; raffle_id: string | null }[]
 }
 
-export async function getPaymentAccounts(tenantId: string): Promise<PaymentAccount[]> {
+async function getPaymentAccountsImpl(tenantId: string): Promise<PaymentAccount[]> {
   const { data, error } = await createPublicClient()
     .from('public_payment_accounts')
     .select('id, tenant_id, type, bank, number, holder_name, clabe, account, address, note, sort_order')
@@ -145,7 +146,7 @@ export async function getPaymentAccounts(tenantId: string): Promise<PaymentAccou
  * Vendedores en rotación: los asignados a la rifa si hay; si no, los `in_rotation` del cliente.
  * Orden `sort_order, id` (igual que `pick_seller`). Service role: `sellers` no es público.
  */
-export async function getRotationSellers(tenantId: string, raffleId: string | null): Promise<{ name: string; phone: string }[]> {
+async function getRotationSellersImpl(tenantId: string, raffleId: string | null): Promise<{ name: string; phone: string }[]> {
   const db = createServiceClient()
   type Row = { id: string; name: string; phone: string; sort_order: number }
   const byOrder = (a: Row, b: Row) => a.sort_order - b.sort_order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -173,3 +174,13 @@ export function isRaffleClosed(r: PublicRaffle, now: Date = new Date()): boolean
   if (!r.is_active) return true
   return r.date_mode === 'DATE' && r.draw_date !== null && new Date(r.draw_date) < now
 }
+
+// Memoización por request (React cache): Header, Footer y páginas comparten las mismas lecturas.
+export const getTenantConfig = cache(getTenantConfigImpl)
+export const listPublicRaffles = cache(listPublicRafflesImpl)
+export const getPublicRaffleByCode = cache(getPublicRaffleByCodeImpl)
+export const getPublicRaffleById = cache(getPublicRaffleByIdImpl)
+export const getPricePackages = cache(getPricePackagesImpl)
+export const getCovers = cache(getCoversImpl)
+export const getPaymentAccounts = cache(getPaymentAccountsImpl)
+export const getRotationSellers = cache(getRotationSellersImpl)
