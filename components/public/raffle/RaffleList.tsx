@@ -1,11 +1,38 @@
 import type { PublicRaffle } from '@/lib/public-data'
+import { getPricePackages, getTenantConfig } from '@/lib/public-data'
+import { getTenant } from '@/lib/tenant'
+import { RaffleInfo } from './RaffleInfo'
+import { TicketPicker, type PickerRaffle } from './TicketPicker'
 
-/** Marcador de posición: la Task 8 reemplaza este cuerpo por la cuadrícula de boletos. */
-export function RaffleList({ raffle, source = null }: { raffle: PublicRaffle; source?: 't' | 'f' | 'n' | 'v' | null }) {
+/**
+ * Lista de boletos (servidor): carga paquetes y settings, pinta la información de la rifa y monta
+ * la isla cliente (TicketPicker) solo con datos planos que necesita.
+ */
+export async function RaffleList({ raffle, source = null }: { raffle: PublicRaffle; source?: 't' | 'f' | 'n' | 'v' | null }) {
+  const tenant = await getTenant()
+  const [packages, config] = await Promise.all([getPricePackages(raffle.id), getTenantConfig(tenant.id)])
+  const picker: PickerRaffle = {
+    id: raffle.id,
+    code: raffle.code,
+    total_tickets: raffle.total_tickets,
+    digits: raffle.digits,
+    start_from: raffle.start_from,
+    is_sign: raffle.is_sign,
+    is_free: raffle.is_free,
+    show_taken: raffle.show_taken,
+    max_per_reservation: raffle.max_per_reservation,
+    opportunity_type: raffle.opportunity_type,
+    opportunity_offsets: raffle.opportunity_offsets ?? [],
+  }
   return (
-    <main className="flex flex-1 flex-col gap-2 px-4 text-center" data-source={source ?? undefined}>
-      <h1 className="text-2xl font-bold uppercase text-brand">{raffle.title}</h1>
-      <p className="text-sm text-neutral-600">lista</p>
+    <main className="flex flex-1 flex-col gap-4 px-4 pb-6">
+      <RaffleInfo raffle={raffle} packages={packages} whatsappChannelUrl={tenant.whatsapp_channel_url} />
+      <TicketPicker
+        raffle={picker}
+        packages={packages}
+        showOpportunitiesInMachine={config.settings.show_opportunities_in_machine}
+        source={source}
+      />
     </main>
   )
 }
