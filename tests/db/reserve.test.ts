@@ -40,7 +40,7 @@ const reserve = (p: object, ip = nextIp()): Promise<any> =>
 describe('reserve_tickets', () => {
   let t: Tenant
   const payload = (o: Record<string, unknown> = {}) => ({
-    raffle_id: t.raffleId, phone: rndPhone(), name: 'Juan', last_name: 'Pérez',
+    tenant_id: t.tenantId, raffle_id: t.raffleId, phone: rndPhone(), name: 'Juan', last_name: 'Pérez',
     state: 'TAMAULIPAS', numbers: [10, 11], sign: null, source: null, idempotency_key: randomUUID(), ...o,
   })
 
@@ -74,7 +74,7 @@ describe('reserve_tickets', () => {
   test('50 en paralelo por el mismo número: gana exactamente 1', async () => {
     const own = await tenant()
     const rs = await Promise.all(Array.from({ length: 50 }, () =>
-      reserve(payload({ raffle_id: own.raffleId, numbers: [500] })).catch((e) => ({ error: e.message }))))
+      reserve(payload({ tenant_id: own.tenantId, raffle_id: own.raffleId, numbers: [500] })).catch((e) => ({ error: e.message }))))
     expect(rs.filter((r: any) => r.error)).toEqual([])
     expect(rs.filter((r: any) => r.ok?.includes(500))).toHaveLength(1)
     const [{ n }] = await sql`select count(*)::int as n from tickets where raffle_id = ${own.raffleId} and number = 500`
@@ -83,8 +83,8 @@ describe('reserve_tickets', () => {
 
   test('reemplaza tomados cuando replace_taken_numbers', async () => {
     const own = await tenant()
-    await reserve(payload({ raffle_id: own.raffleId, numbers: [20] }))
-    const r = await reserve(payload({ raffle_id: own.raffleId, numbers: [20] }))
+    await reserve(payload({ tenant_id: own.tenantId, raffle_id: own.raffleId, numbers: [20] }))
+    const r = await reserve(payload({ tenant_id: own.tenantId, raffle_id: own.raffleId, numbers: [20] }))
     expect(r.ok).toEqual([])
     expect(r.replaced).toHaveLength(1)
     expect(r.replaced[0].original).toBe(20)
@@ -132,6 +132,39 @@ describe('reserve_tickets', () => {
     await expect(reserve(payload({ phone: '899123' }))).rejects.toThrow(/invalid_input/)
     await expect(reserve(payload({ sign: 3 }))).rejects.toThrow(/invalid_input/)
     await expect(reserve(payload({ raffle_id: 'nope' }))).rejects.toThrow(/invalid_input/)
+  })
+
+  test('llave reutilizada con otro teléfono → invalid_input sin datos', async () => {
+    const p = payload({ numbers: [120] })
+    await reserve(p)
+    const err = await reserve({ ...p, phone: rndPhone() }).catch((e) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(err.message).toBe('invalid_input')
+    expect(JSON.stringify(err)).not.toMatch(/folio|reservation_id|seller_phone/)
+  })
+
+  test('llave reutilizada con otra rifa → invalid_input', async () => {
+    const other = await tenant()
+    const p = payload({ numbers: [121] })
+    await reserve(p)
+    await expect(reserve({ ...p, tenant_id: other.tenantId, raffle_id: other.raffleId })).rejects.toThrow(/^invalid_input$/)
+  })
+
+  test('sin tenant_id → invalid_input', async () => {
+    const p: Record<string, unknown> = payload({ numbers: [122] })
+    delete p.tenant_id
+    await expect(reserve(p)).rejects.toThrow(/invalid_input/)
+    await expect(reserve(payload({ tenant_id: 'x', numbers: [122] }))).rejects.toThrow(/invalid_input/)
+  })
+
+  test('tenant_id de otro tenant → not_found', async () => {
+    const other = await tenant()
+    await expect(reserve(payload({ tenant_id: other.tenantId, numbers: [123] }))).rejects.toThrow(/not_found/)
+  })
+
+  test('signo 0 aceptado en rifa sin signo', async () => {
+    const r = await reserve(payload({ sign: 0, numbers: [124] }))
+    expect(r.ok).toEqual([124])
   })
 
   test('rifa inexistente → not_found', async () => {
@@ -211,16 +244,16 @@ describe('reserve_tickets', () => {
 })
 
 describe('reserve_tickets: variantes de rifa', () => {
-  const base = (raffleId: string, o: Record<string, unknown> = {}) => ({
-    raffle_id: raffleId, phone: rndPhone(), name: 'Juan', last_name: 'Pérez',
+  const base = (t: Tenant, o: Record<string, unknown> = {}) => ({
+    tenant_id: t.tenantId, raffle_id: t.raffleId, phone: rndPhone(), name: 'Juan', last_name: 'Pérez',
     state: 'TAMAULIPAS', numbers: [10], sign: null, source: null, idempotency_key: randomUUID(), ...o,
   })
 
   test('rechaza tomados cuando replace_taken_numbers=false', async () => {
     const t = await tenant()
     await sql`update tenants set settings = settings || '{"replace_taken_numbers": false}' where id = ${t.tenantId}`
-    await reserve(base(t.raffleId, { numbers: [20] }))
-    const r = await reserve(base(t.raffleId, { numbers: [20, 21] }))
+    await reserve(base(t, { numbers: [20] }))
+    const r = await reserve(base(t, { numbers: [20, 21] }))
     expect(r.ok).toEqual([21])
     expect(r.replaced).toEqual([])
     expect(r.rejected).toEqual([20])
@@ -230,8 +263,8 @@ describe('reserve_tickets: variantes de rifa', () => {
   test('todos rechazados: sin reserva guardada', async () => {
     const t = await tenant()
     await sql`update tenants set settings = settings || '{"replace_taken_numbers": false}' where id = ${t.tenantId}`
-    await reserve(base(t.raffleId, { numbers: [20] }))
-    const p = base(t.raffleId, { numbers: [20] })
+    await reserve(base(t, { numbers: [20] }))
+    const p = base(t, { numbers: [20] })
     const r = await reserve(p)
     expect(r.ok).toEqual([])
     expect(r.rejected).toEqual([20])
@@ -244,39 +277,46 @@ describe('reserve_tickets: variantes de rifa', () => {
   test('rifa vencida → closed', async () => {
     const t = await tenant()
     await sql`update raffles set date_mode = 'DATE', draw_date = now() - interval '1 day' where id = ${t.raffleId}`
-    await expect(reserve(base(t.raffleId))).rejects.toThrow(/closed/)
+    await expect(reserve(base(t))).rejects.toThrow(/closed/)
+  })
+
+  test('SOLD_OUT con draw_date pasada sigue apartando', async () => {
+    const t = await tenant()
+    await sql`update raffles set date_mode = 'SOLD_OUT', draw_date = now() - interval '1 day' where id = ${t.raffleId}`
+    const r = await reserve(base(t))
+    expect(r.ok).toEqual([10])
   })
 
   test('rifa inactiva o no lista → closed', async () => {
     const t = await tenant()
     await sql`update raffles set is_ready_for_sale = false where id = ${t.raffleId}`
-    await expect(reserve(base(t.raffleId))).rejects.toThrow(/closed/)
+    await expect(reserve(base(t))).rejects.toThrow(/closed/)
     await sql`update raffles set is_ready_for_sale = true, is_active = false where id = ${t.raffleId}`
-    await expect(reserve(base(t.raffleId))).rejects.toThrow(/closed/)
+    await expect(reserve(base(t))).rejects.toThrow(/closed/)
   })
 
   test('estado no permitido → invalid_input', async () => {
     const t = await tenant()
     await sql`update tenants set allowed_states = '{TAMAULIPAS}' where id = ${t.tenantId}`
-    await expect(reserve(base(t.raffleId, { state: 'JALISCO' }))).rejects.toThrow(/invalid_input/)
-    const r = await reserve(base(t.raffleId, { state: 'tamaulipas' }))
+    await expect(reserve(base(t, { state: 'JALISCO' }))).rejects.toThrow(/invalid_input/)
+    const r = await reserve(base(t, { state: 'tamaulipas' }))
     expect(r.ok).toEqual([10])
   })
 
   test('start_from 0 acepta el 0', async () => {
     const t = await tenant({ startFrom: 0, totalTickets: 100, digits: 2 })
-    const r = await reserve(base(t.raffleId, { numbers: [0] }))
+    const r = await reserve(base(t, { numbers: [0] }))
     expect(r.ok).toEqual([0])
-    await expect(reserve(base(t.raffleId, { numbers: [100] }))).rejects.toThrow(/invalid_input/)
+    await expect(reserve(base(t, { numbers: [100] }))).rejects.toThrow(/invalid_input/)
   })
 
   test('rifa por signo exige signo 1–12', async () => {
     const t = await tenant()
     await sql`update raffles set is_sign = true where id = ${t.raffleId}`
-    await expect(reserve(base(t.raffleId, { sign: null }))).rejects.toThrow(/invalid_input/)
-    await expect(reserve(base(t.raffleId, { sign: 13 }))).rejects.toThrow(/invalid_input/)
-    const a = await reserve(base(t.raffleId, { sign: 3 }))
-    const b = await reserve(base(t.raffleId, { sign: 4 }))
+    await expect(reserve(base(t, { sign: null }))).rejects.toThrow(/invalid_input/)
+    await expect(reserve(base(t, { sign: 13 }))).rejects.toThrow(/invalid_input/)
+    const a = await reserve(base(t, { sign: 3 }))
+    const b = await reserve(base(t, { sign: 4 }))
     expect(a.ok).toEqual([10])
     expect(b.ok).toEqual([10])
     const [tk] = await sql`select sign from tickets where reservation_id = ${a.reservation_id}`
@@ -286,7 +326,7 @@ describe('reserve_tickets: variantes de rifa', () => {
   test('extra_numbers guardados', async () => {
     const t = await tenant()
     await sql`update raffles set opportunity_offsets = '{1000}', opportunity_type = 'direct' where id = ${t.raffleId}`
-    const r = await reserve(base(t.raffleId, { numbers: [10] }))
+    const r = await reserve(base(t, { numbers: [10] }))
     expect(r.extra_numbers).toEqual({ '10': [1010] })
     const [tk] = await sql`select extra_numbers from tickets where raffle_id = ${t.raffleId} and number = 10`
     expect(tk.extra_numbers).toEqual([1010])
@@ -297,7 +337,7 @@ describe('reserve_tickets: variantes de rifa', () => {
     await sql`update raffles set is_free = true where id = ${t.raffleId}`
     await sql`update tenants set primary_phone = '8991231234' where id = ${t.tenantId}`
     await sql`delete from sellers where tenant_id = ${t.tenantId}`
-    const r = await reserve(base(t.raffleId, { numbers: [10, 11, 12] }))
+    const r = await reserve(base(t, { numbers: [10, 11, 12] }))
     expect(r.total).toBe(0)
     expect(r.seller_phone).toBe('8991231234')
   })
