@@ -1,0 +1,40 @@
+import { afterAll, describe, expect, test } from 'vitest'
+import { sql } from './helpers'
+
+afterAll(async () => {
+  await sql.end()
+})
+
+const ALLOW = ['auth_role', 'auth_seller_id']
+
+describe('privilegios de funciones', () => {
+  test('funciones nuevas en public no son ejecutables por anon/authenticated', async () => {
+    class Rollback extends Error {}
+    let res: Record<string, boolean> = {}
+    try {
+      await sql.begin(async (tx) => {
+        await tx.unsafe(`create function public.zz_tmp_fn() returns int language sql as 'select 1'`)
+        const [r] = await tx`select
+          has_function_privilege('anon', 'public.zz_tmp_fn()', 'execute') as anon,
+          has_function_privilege('authenticated', 'public.zz_tmp_fn()', 'execute') as auth`
+        res = r as unknown as Record<string, boolean>
+        throw new Rollback()
+      })
+    } catch (e) {
+      if (!(e instanceof Rollback)) throw e
+    }
+    expect(res.anon).toBe(false)
+    expect(res.auth).toBe(false)
+  })
+
+  test('todas las funciones de public: anon sin EXECUTE; authenticated solo allowlist', async () => {
+    const rows = await sql`select p.proname,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as auth
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')`
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.filter((r) => r.anon).map((r) => r.proname)).toEqual([])
+    expect(rows.filter((r) => r.auth && !ALLOW.includes(r.proname)).map((r) => r.proname)).toEqual([])
+  })
+})
