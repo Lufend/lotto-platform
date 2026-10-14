@@ -18,6 +18,15 @@ export type PublicTenant = {
   logo_url: string | null
   brand_color: string | null
   invert_color: boolean
+  phone_country_code: string
+  primary_phone: string | null
+  facebook_id: string | null
+  instagram_id: string | null
+  whatsapp_channel_url: string | null
+  payment_warning_text: string | null
+  privacy_notice_html: string | null
+  faq: { q: string; a: string }[]
+  allowed_states: string[]
 }
 
 /** Minúsculas, sin puerto, sin `www.` inicial y sin punto final. */
@@ -72,7 +81,9 @@ export async function loadPublicTenant(id: string): Promise<PublicTenant> {
   const { createPublicClient } = await import('@/lib/supabase/server')
   const { data, error } = await createPublicClient()
     .from('public_tenant')
-    .select('id, slug, name, logo_url, brand_color, invert_color')
+    .select(
+      'id, slug, name, logo_url, brand_color, invert_color, phone_country_code, primary_phone, facebook_id, instagram_id, whatsapp_channel_url, payment_warning_text, privacy_notice_html, faq, allowed_states',
+    )
     .eq('id', id)
     .maybeSingle()
   if (error) throw new Error(`No se pudo cargar el cliente: ${error.message}`)

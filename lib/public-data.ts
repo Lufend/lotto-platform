@@ -1,0 +1,175 @@
+import 'server-only'
+import { createPublicClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { parseSettings, type TenantSettings } from '@/lib/tenant-settings'
+import type { PricePackage } from '@/lib/domain/pricing'
+import type { OpportunityType } from '@/lib/domain/opportunities'
+
+export type PublicRaffle = {
+  id: string
+  tenant_id: string
+  code: string
+  name: string
+  title: string
+  total_tickets: number
+  digits: number
+  start_from: number
+  draw_date: string | null
+  date_mode: 'DATE' | 'SOLD_OUT'
+  is_active: boolean
+  opportunity_type: OpportunityType
+  opportunity_offsets: number[]
+  is_sign: boolean
+  is_free: boolean
+  free_redirect_whatsapp: boolean
+  show_taken: boolean
+  max_per_reservation: number
+  prize_images: string[]
+  ticket_prize_image: string | null
+  prize_html: string | null
+  winner_name: string | null
+  winner_ticket: number | null
+  winner_image: string | null
+  currency: string
+}
+
+export type PaymentAccount = {
+  id: string
+  tenant_id: string
+  type: string
+  bank: string | null
+  number: string | null
+  holder_name: string | null
+  clabe: string | null
+  account: string | null
+  address: string | null
+  note: string | null
+  sort_order: number
+}
+
+export type TenantConfig = {
+  settings: TenantSettings
+  templates: { reservation?: string; payment_confirmed?: string; reminder?: string }
+}
+
+const RAFFLE_COLUMNS =
+  'id, tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, date_mode, is_active, opportunity_type, opportunity_offsets, is_sign, is_free, free_redirect_whatsapp, show_taken, max_per_reservation, prize_images, ticket_prize_image, prize_html, winner_name, winner_ticket, winner_image, currency'
+
+function fail(what: string, message: string): never {
+  throw new Error(`No se pudo cargar ${what}: ${message}`)
+}
+
+/** Settings (con defaults) y plantillas del cliente. Usa service role: `tenants` no es público. */
+export async function getTenantConfig(tenantId: string): Promise<TenantConfig> {
+  const { data, error } = await createServiceClient()
+    .from('tenants')
+    .select('settings, templates')
+    .eq('id', tenantId)
+    .maybeSingle()
+  if (error) fail('la configuración', error.message)
+  const tpl = (data?.templates ?? {}) as Record<string, unknown>
+  const templates: TenantConfig['templates'] = {}
+  for (const k of ['reservation', 'payment_confirmed', 'reminder'] as const) {
+    if (typeof tpl[k] === 'string') templates[k] = tpl[k]
+  }
+  return { settings: parseSettings(data?.settings), templates }
+}
+
+/** Rifas visibles del cliente, la de sorteo más reciente primero (sin fecha al final). */
+export async function listPublicRaffles(tenantId: string): Promise<PublicRaffle[]> {
+  const { data, error } = await createPublicClient()
+    .from('public_raffles')
+    .select(RAFFLE_COLUMNS)
+    .eq('tenant_id', tenantId)
+    .order('draw_date', { ascending: false, nullsFirst: false })
+  if (error) fail('las rifas', error.message)
+  return (data ?? []) as unknown as PublicRaffle[]
+}
+
+/** Rifa por código, sin distinguir mayúsculas pero con coincidencia exacta (se escapan % _ \). */
+export async function getPublicRaffleByCode(tenantId: string, code: string): Promise<PublicRaffle | null> {
+  const pattern = code.replace(/[\\%_]/g, (c) => '\\' + c)
+  const { data, error } = await createPublicClient()
+    .from('public_raffles')
+    .select(RAFFLE_COLUMNS)
+    .eq('tenant_id', tenantId)
+    .ilike('code', pattern)
+    .limit(2)
+  if (error) fail('la rifa', error.message)
+  const rows = (data ?? []) as unknown as PublicRaffle[]
+  return rows.find((r) => r.code === code) ?? rows.find((r) => r.code.toLowerCase() === code.toLowerCase()) ?? null
+}
+
+export async function getPublicRaffleById(tenantId: string, raffleId: string): Promise<PublicRaffle | null> {
+  const { data, error } = await createPublicClient()
+    .from('public_raffles')
+    .select(RAFFLE_COLUMNS)
+    .eq('tenant_id', tenantId)
+    .eq('id', raffleId)
+    .maybeSingle()
+  if (error) fail('la rifa', error.message)
+  return (data as unknown as PublicRaffle | null) ?? null
+}
+
+export async function getPricePackages(raffleId: string): Promise<PricePackage[]> {
+  const { data, error } = await createPublicClient()
+    .from('public_price_packages')
+    .select('qty, total')
+    .eq('raffle_id', raffleId)
+    .order('qty', { ascending: true })
+  if (error) fail('los paquetes', error.message)
+  return (data ?? []).map((p) => ({ qty: Number(p.qty), total: Number(p.total) }))
+}
+
+export async function getCovers(tenantId: string): Promise<{ id: string; image_url: string; raffle_id: string | null }[]> {
+  const { data, error } = await createPublicClient()
+    .from('public_covers')
+    .select('id, image_url, raffle_id')
+    .eq('tenant_id', tenantId)
+    .order('sort_order', { ascending: true })
+  if (error) fail('las portadas', error.message)
+  return (data ?? []) as { id: string; image_url: string; raffle_id: string | null }[]
+}
+
+export async function getPaymentAccounts(tenantId: string): Promise<PaymentAccount[]> {
+  const { data, error } = await createPublicClient()
+    .from('public_payment_accounts')
+    .select('id, tenant_id, type, bank, number, holder_name, clabe, account, address, note, sort_order')
+    .eq('tenant_id', tenantId)
+    .order('sort_order', { ascending: true })
+  if (error) fail('las cuentas', error.message)
+  return (data ?? []) as unknown as PaymentAccount[]
+}
+
+/**
+ * Vendedores en rotación: los asignados a la rifa si hay; si no, los `in_rotation` del cliente.
+ * Orden `sort_order, id` (igual que `pick_seller`). Service role: `sellers` no es público.
+ */
+export async function getRotationSellers(tenantId: string, raffleId: string | null): Promise<{ name: string; phone: string }[]> {
+  const db = createServiceClient()
+  type Row = { id: string; name: string; phone: string; sort_order: number }
+  const byOrder = (a: Row, b: Row) => a.sort_order - b.sort_order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  if (raffleId) {
+    const { data, error } = await db
+      .from('raffle_sellers')
+      .select('sellers!inner(id, name, phone, sort_order, tenant_id)')
+      .eq('raffle_id', raffleId)
+      .eq('sellers.tenant_id', tenantId)
+    if (error) fail('los vendedores', error.message)
+    const rows = ((data ?? []) as unknown as { sellers: Row }[]).map((x) => x.sellers).sort(byOrder)
+    if (rows.length) return rows.map(({ name, phone }) => ({ name, phone }))
+  }
+  const { data, error } = await db
+    .from('sellers')
+    .select('id, name, phone, sort_order')
+    .eq('tenant_id', tenantId)
+    .eq('in_rotation', true)
+  if (error) fail('los vendedores', error.message)
+  return ((data ?? []) as Row[]).sort(byOrder).map(({ name, phone }) => ({ name, phone }))
+}
+
+/** Rifa cerrada: inactiva, o con fecha de sorteo ya pasada cuando se cierra por fecha. */
+export function isRaffleClosed(r: PublicRaffle, now: Date = new Date()): boolean {
+  if (!r.is_active) return true
+  return r.date_mode === 'DATE' && r.draw_date !== null && new Date(r.draw_date) < now
+}
