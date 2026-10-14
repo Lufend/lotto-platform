@@ -1,0 +1,101 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { createTenant, sql } from './helpers'
+import { handleBitmap, handleRandom, handleSearch } from '@/lib/api/raffle-read'
+import { handleContact } from '@/lib/api/contact'
+import { handleTickets } from '@/lib/api/tickets'
+import { bitmapFromBase64, isTaken } from '@/lib/domain/bitmap'
+
+afterAll(async () => {
+  await sql.end()
+})
+
+let ipSeq = 0
+const ip = () => `10.77.${Math.floor(Math.random() * 250)}.${(ipSeq++ % 250) + 1}`
+const req = (path: string, tenantId: string | null, forwarded = ip()) =>
+  new Request('http://demo.test' + path, {
+    headers: { ...(tenantId ? { 'x-tenant-id': tenantId } : {}), 'x-forwarded-for': forwarded },
+  })
+
+describe('API de lectura', () => {
+  let t: Awaited<ReturnType<typeof createTenant>>
+  let other: Awaited<ReturnType<typeof createTenant>>
+  beforeAll(async () => {
+    t = await createTenant()
+    other = await createTenant()
+    await sql`select reserve_tickets(${sql.json({
+      tenant_id: t.tenantId, raffle_id: t.raffleId, phone: '8991234567', name: 'Ana', last_name: 'Lopez',
+      state: 'Tamaulipas', numbers: [1, 8, 99], sign: 0, idempotency_key: crypto.randomUUID(),
+    })}, ${ip()})`
+  })
+  afterAll(async () => {
+    await t.cleanup()
+    await other.cleanup()
+  })
+
+  test('bitmap con ocupados', async () => {
+    const res = await handleBitmap(req(`/api/raffles/${t.raffleId}/bitmap`, t.tenantId), t.raffleId)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.json()
+    expect(body.total).toBe(1000)
+    const bits = bitmapFromBase64(body.bitmap)
+    expect(isTaken(bits, 1, 1)).toBe(true)
+    expect(isTaken(bits, 8, 1)).toBe(true)
+    expect(isTaken(bits, 2, 1)).toBe(false)
+  })
+
+  test('rifa de otro tenant y sin header -> 404', async () => {
+    const a = await handleBitmap(req(`/x`, other.tenantId), t.raffleId)
+    expect(a.status).toBe(404)
+    expect((await a.json()).error).toBe('not_found')
+    expect((await handleBitmap(req(`/x`, null), t.raffleId)).status).toBe(404)
+  })
+
+  test('sign inválido en rifa sin firma -> 400', async () => {
+    expect((await handleBitmap(req(`/x?sign=3`, t.tenantId), t.raffleId)).status).toBe(400)
+  })
+
+  test('search contains y validaciones', async () => {
+    const res = await handleSearch(req(`/x?mode=contains&q=99`, t.tenantId), t.raffleId)
+    expect(res.status).toBe(200)
+    // 99 está apartado: no debe aparecer; sí otros que contienen 99
+    const { numbers } = await res.json()
+    expect(numbers).not.toContain(99)
+    expect(numbers).toContain(199)
+    expect((await handleSearch(req(`/x?mode=contains&q=9a`, t.tenantId), t.raffleId)).status).toBe(400)
+    expect((await handleSearch(req(`/x?mode=foo&q=9`, t.tenantId), t.raffleId)).status).toBe(400)
+  })
+
+  test('random', async () => {
+    const res = await handleRandom(req(`/x?count=5`, t.tenantId), t.raffleId)
+    const { numbers } = await res.json()
+    expect(numbers).toHaveLength(5)
+    expect(new Set(numbers).size).toBe(5)
+    expect((await handleRandom(req(`/x?count=0`, t.tenantId), t.raffleId)).status).toBe(400)
+    expect((await handleRandom(req(`/x?count=1001`, t.tenantId), t.raffleId)).status).toBe(400)
+  })
+
+  test('contact', async () => {
+    const res = await handleContact(req(`/x?phone=${encodeURIComponent('+52 899 123 4567')}`, t.tenantId))
+    expect(res.status).toBe(200)
+    expect((await res.json()).exists).toBe(true)
+    const bad = await handleContact(req(`/x?phone=123`, t.tenantId))
+    expect(bad.status).toBe(400)
+    expect((await bad.json()).error).toBe('invalid_input')
+    expect((await handleContact(req(`/x?phone=8991234567`, null))).status).toBe(404)
+  })
+
+  test('tickets por teléfono y rate limit', async () => {
+    const mine = '10.99.1.1'
+    const path = `/x?raffleId=${t.raffleId}&q=8991234567`
+    const res = await handleTickets(req(path, t.tenantId, mine))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.items.length).toBe(3)
+    expect(JSON.stringify(body.items[0].holder)).not.toContain('Lopez')
+    let last = res
+    for (let i = 0; i < 31; i++) last = await handleTickets(req(path, t.tenantId, mine))
+    expect(last.status).toBe(429)
+    expect((await last.json()).error).toBe('rate_limited')
+  })
+})
