@@ -44,3 +44,9 @@ next-env.d.ts
 .env*.local
 !.env.example
 supabase/.temp/
+
+# playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/

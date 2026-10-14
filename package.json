@@ -10,7 +10,8 @@
     "test:unit": "vitest run --project unit",
     "test:db": "DOTENV_CONFIG_PATH=.env.test vitest run --project db --passWithNoTests",
     "db:push": "npx supabase db push --db-url \"$SUPABASE_DB_URL\"",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "db:seed": "tsx scripts/apply-seed.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -18,6 +19,7 @@
     "next": "16.4.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
