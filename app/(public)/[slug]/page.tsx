@@ -17,7 +17,13 @@ export default async function RafflePage({ params, searchParams }: PageProps<'/[
   const query = await searchParams
   const tenant = await getTenant()
   const config = await getTenantConfig(tenant.id)
-  const candidates = slugCandidates(decodeURIComponent(slug))
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(slug)
+  } catch {
+    notFound() // escapes malformados (%E0%A4%A) -> 404, no 500
+  }
+  const candidates = slugCandidates(decoded)
   for (const c of candidates) {
     const isAlias = c !== candidates[0]
     if (isAlias && !config.settings.source_aliases_enabled) continue

@@ -32,6 +32,15 @@ test('lista de la rifa demo (mayúsculas y minúsculas)', async ({ page }) => {
   }
 })
 
+// Nota: por el streaming, las páginas not-found responden HTTP 200 con noindex (soft 404, aceptado);
+// por eso se verifica el texto y no el status.
+// Next rechaza el escape malformado con 400 antes de llegar a la página; el try/catch en la página
+// es defensa en profundidad. Lo importante: nunca 500.
+test('slug con escapes malformados: no es 500', async ({ page }) => {
+  const res = await page.goto('/%E0%A4%A-lista')
+  expect(res?.status()).toBeLessThan(500)
+})
+
 test('rifa inexistente: 404', async ({ page }) => {
   // Con streaming (Suspense en el layout) la cabecera ya salió con 200; Next añade noindex.
   await page.goto('/ZZZ-lista')
