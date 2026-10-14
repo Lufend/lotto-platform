@@ -2,6 +2,11 @@ import { Suspense } from 'react'
 import type { Metadata, Viewport } from 'next'
 import { getTenant } from '@/lib/tenant'
 import { DEFAULT_BRAND, themeVars } from '@/lib/theme'
+import { Header } from '@/components/public/Header'
+import { Footer } from '@/components/public/Footer'
+import { TrustBar } from '@/components/public/TrustBar'
+import { WhatsAppFab } from '@/components/public/WhatsAppFab'
+import { SplashLoader } from '@/components/public/SplashLoader'
 
 /**
  * Todo el sitio público depende del Host (x-tenant-id), así que es request-time por naturaleza.
@@ -31,11 +36,21 @@ async function TenantTheme() {
   return <style>{css}</style>
 }
 
+async function Splash() {
+  const tenant = await getTenant()
+  return <SplashLoader logoUrl={tenant.logo_url} initial={tenant.name.slice(0, 1).toUpperCase()} />
+}
+
 export default function PublicLayout({ children }: LayoutProps<'/'>) {
   return (
     <Suspense fallback={null}>
       <TenantTheme />
-      <div className="mx-auto flex w-full max-w-[520px] flex-1 flex-col">{children}</div>
+      <Splash />
+      <Header />
+      <div className="mx-auto flex w-full max-w-[520px] flex-1 flex-col pt-20">{children}</div>
+      <Footer />
+      <WhatsAppFab />
+      <TrustBar />
     </Suspense>
   )
 }
