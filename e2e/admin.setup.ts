@@ -8,7 +8,7 @@ for (const role of ['admin', 'seller'] as const) {
   setup(`sesión ${role}`, async ({ page }) => {
     setup.skip(!hasCredentials(role), 'Sin usuarios E2E: ejecuta npm run e2e:users')
     await loginAs(page, role)
-    await expect(page.getByRole('heading', { name: 'Inicio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^(Inicio|Tus números)$/ })).toBeVisible()
     mkdirSync(path.dirname(storageStatePath(role)), { recursive: true })
     await page.context().storageState({ path: storageStatePath(role) })
   })

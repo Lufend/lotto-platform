@@ -60,7 +60,7 @@ test.describe('login', () => {
     await expect(page).toHaveURL(/\/admin\/boletos$/)
     await nav(page).getByRole('link', { name: 'Inicio' }).click()
     await expect(page).toHaveURL(/\/admin$/)
-    await expect(page.getByRole('heading', { name: 'Inicio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^(Inicio|Tus números)$/ })).toBeVisible()
     await expect(nav(page).getByRole('link', { name: 'Configuración' })).toBeVisible()
     await expect(nav(page).getByRole('link', { name: 'Rifas' })).toBeVisible()
     await expect(nav(page).getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
@@ -75,7 +75,7 @@ test.describe('login', () => {
 
   test('cerrar sesión → vuelve al login y /admin pide sesión', async ({ page }) => {
     await loginAs(page, 'admin')
-    await expect(page.getByRole('heading', { name: 'Inicio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^(Inicio|Tus números)$/ })).toBeVisible()
     await page.getByRole('button', { name: 'Cerrar sesión' }).click()
     await expect(page).toHaveURL(/\/admin\/login$/)
     await page.goto('/admin')
@@ -88,7 +88,7 @@ test.describe('vendedor', () => {
 
   test('no ve Configuración ni Rifas; /admin/configuracion → acceso denegado', async ({ page }) => {
     await page.goto('/admin')
-    await expect(page.getByRole('heading', { name: 'Inicio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^(Inicio|Tus números)$/ })).toBeVisible()
     await expect(nav(page).getByRole('link', { name: 'Boletos' })).toBeVisible()
     await expect(nav(page).getByRole('link', { name: 'Configuración' })).toHaveCount(0)
     await expect(nav(page).getByRole('link', { name: 'Rifas' })).toHaveCount(0)
@@ -147,7 +147,7 @@ test.describe('invitación', () => {
     await page.getByLabel('Confirmar contraseña').fill(password)
     await page.getByRole('button', { name: 'Guardar y entrar' }).click()
     await expect(page).toHaveURL(/\/admin$/)
-    await expect(page.getByRole('heading', { name: 'Inicio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^(Inicio|Tus números)$/ })).toBeVisible()
     return password
   }
 

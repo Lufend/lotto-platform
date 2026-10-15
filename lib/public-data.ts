@@ -169,8 +169,10 @@ async function getRotationSellersImpl(tenantId: string, raffleId: string | null)
   return ((data ?? []) as Row[]).sort(byOrder).map(({ name, phone }) => ({ name, phone }))
 }
 
+export type RaffleOpenness = Pick<PublicRaffle, 'is_active' | 'date_mode' | 'draw_date'>
+
 /** Rifa cerrada: inactiva, o con fecha de sorteo ya pasada cuando se cierra por fecha. */
-export function isRaffleClosed(r: PublicRaffle, now: Date = new Date()): boolean {
+export function isRaffleClosed(r: RaffleOpenness, now: Date = new Date()): boolean {
   if (!r.is_active) return true
   return r.date_mode === 'DATE' && r.draw_date !== null && new Date(r.draw_date) < now
 }
@@ -179,7 +181,7 @@ export function isRaffleClosed(r: PublicRaffle, now: Date = new Date()): boolean
  * Rifa "actual" para home y encabezado: la primera abierta en el orden de `listPublicRaffles`;
  * si todas están cerradas, la primera de la lista (o null si no hay rifas).
  */
-export function pickCurrentRaffle(raffles: PublicRaffle[], now: Date = new Date()): PublicRaffle | null {
+export function pickCurrentRaffle<T extends RaffleOpenness>(raffles: T[], now: Date = new Date()): T | null {
   return raffles.find((r) => !isRaffleClosed(r, now)) ?? raffles[0] ?? null
 }
 
