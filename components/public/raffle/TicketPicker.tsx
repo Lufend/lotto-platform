@@ -11,6 +11,7 @@ import { NumberSearch } from './NumberSearch'
 import { LuckyMachine } from './LuckyMachine'
 import { TicketGrid } from './TicketGrid'
 import { SelectionBar } from './SelectionBar'
+import { ReserveModal } from './ReserveModal'
 
 /** Solo los datos (serializables) de la rifa que necesita la parte interactiva. */
 export type PickerRaffle = {
@@ -32,12 +33,14 @@ type Props = {
   packages: PricePackage[]
   showOpportunitiesInMachine: boolean
   source: 't' | 'f' | 'n' | 'v' | null
+  /** Estados del select del apartado (los del cliente o, si no tiene, todos). */
+  allowedStates: readonly string[]
 }
 
 const GONE = 'Algunos números ya no están disponibles'
 
 /** Isla cliente de la lista: signo, buscador, maquinita, cuadrícula y barra de selección. */
-export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, source }: Props) {
+export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, source, allowedStates }: Props) {
   const [sign, setSign] = useState(raffle.is_sign ? 1 : 0)
   const [selection, setSelection] = useState<Selection>([])
   const [notice, setNotice] = useState<string | null>(null)
@@ -80,6 +83,25 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sou
     [flash, max],
   )
   const onNumbers = useCallback((nums: number[]) => setSelection((sel) => addMany(sel, nums, max)), [max])
+
+  // Tras un apartado (con o sin números apartados): limpiar la selección y recargar el mapa.
+  const onReserveClose = useCallback(
+    (reserved: boolean) => {
+      setReserveOpen(false)
+      if (!reserved) return
+      setSelection([])
+      refresh()
+    },
+    [refresh],
+  )
+
+  // Con la barra de selección o el modal visibles se oculta el botón flotante de WhatsApp.
+  const selectionOpen = selection.length > 0 || reserveOpen
+  useEffect(() => {
+    if (!selectionOpen) return
+    document.body.setAttribute('data-selection-open', '')
+    return () => document.body.removeAttribute('data-selection-open')
+  }, [selectionOpen])
 
   const selectedSet = useMemo(() => new Set(selection), [selection])
   const sum = useMemo(() => summary(selection, packages, raffle), [selection, packages, raffle])
@@ -158,21 +180,15 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sou
         onReserve={() => setReserveOpen(true)}
       />
 
-      {/* Provisional: la Task 9 reemplaza este diálogo por el modal de apartado. */}
       {reserveOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-6">
-          <div role="dialog" aria-modal="true" aria-label="Apartar" className="flex w-full max-w-sm flex-col gap-4 rounded-2xl bg-white p-6 text-center">
-            <p className="text-lg font-bold uppercase">Apartado disponible pronto</p>
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setReserveOpen(false)}
-              className="rounded-xl border-2 border-neutral-900 bg-neutral-900 px-4 py-2 font-bold uppercase text-white"
-            >
-              Cerrar
-            </button>
-          </div>
-        </div>
+        <ReserveModal
+          raffle={raffle}
+          selection={selection}
+          sign={sign}
+          allowedStates={allowedStates}
+          source={source}
+          onClose={onReserveClose}
+        />
       ) : null}
     </div>
   )

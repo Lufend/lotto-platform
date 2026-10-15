@@ -56,11 +56,11 @@ test.describe('lista D001', () => {
     await expect(bar(page).getByRole('button', { name: /^Quitar / })).toHaveCount(5)
   })
 
-  test('APARTAR abre el aviso provisional', async ({ page }) => {
+  test('APARTAR abre el modal de apartado', async ({ page }) => {
     await page.goto('/D001-lista')
     await grid(page).locator('button:not([disabled])').first().click()
     await bar(page).getByRole('button', { name: 'APARTAR' }).click()
-    await expect(page.getByRole('dialog').getByText('Apartado disponible pronto')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Apartar boletos' }).getByLabel('Teléfono')).toBeFocused()
   })
 
   test('un número seleccionado que se ocupa se quita de la selección', async ({ page }) => {

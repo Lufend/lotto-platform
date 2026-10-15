@@ -15,7 +15,7 @@ export async function WhatsAppFab() {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="WhatsApp"
-      className="fixed bottom-24 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg right-[max(1rem,calc((100vw-520px)/2+1rem))]"
+      className="wa-fab fixed bottom-24 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg right-[max(1rem,calc((100vw-520px)/2+1rem))]"
     >
       <WhatsAppIcon className="h-8 w-8" />
     </a>

@@ -41,3 +41,8 @@ body {
     pointer-events: none;
   }
 }
+
+/* Con la barra de selección o el modal de apartado abiertos no se muestra el botón de WhatsApp. */
+[data-selection-open] .wa-fab {
+  display: none;
+}

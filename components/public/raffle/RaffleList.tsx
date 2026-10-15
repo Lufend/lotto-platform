@@ -1,6 +1,7 @@
 import type { PublicRaffle } from '@/lib/public-data'
 import { getPricePackages, getTenantConfig } from '@/lib/public-data'
 import { getTenant } from '@/lib/tenant'
+import { MX_STATES } from '@/lib/domain/states'
 import { RaffleInfo } from './RaffleInfo'
 import { TicketPicker, type PickerRaffle } from './TicketPicker'
 
@@ -32,6 +33,7 @@ export async function RaffleList({ raffle, source = null }: { raffle: PublicRaff
         packages={packages}
         showOpportunitiesInMachine={config.settings.show_opportunities_in_machine}
         source={source}
+        allowedStates={tenant.allowed_states?.length ? tenant.allowed_states : MX_STATES}
       />
     </main>
   )
