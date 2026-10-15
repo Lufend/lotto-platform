@@ -8,13 +8,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { MESSAGES, logApiError } from '@/lib/api/errors'
 import { issuesByKey } from '@/lib/admin/schemas'
 import { requestHost } from '@/lib/tenant'
-import {
-  INVITE_EXISTING_USER,
-  INVITE_SEND_FAILED,
-  inviteRedirectUrl,
-  inviteSchema,
-  type ListActionResult,
-} from '@/lib/admin/config-lists'
+import { inviteRedirectUrl, inviteSchema, memberStatus, type ListActionResult } from '@/lib/admin/config-lists'
+import { decideInvite, decideResend, inviteOutcomeResult, type ExistingUser, type SendResult } from '@/lib/admin/invite-flow'
 
 /*
  * Usuarios del panel. Todo con service role (Auth admin API y `members`), siempre DESPUÉS de
@@ -24,7 +19,6 @@ import {
 
 type Service = ReturnType<typeof createServiceClient>
 
-const ALREADY_MEMBER = 'Ese correo ya tiene acceso a este panel.'
 const GONE = 'Ya no existe; recarga la página.'
 
 /** Auditoría (sin correos ni PII): solo ids y rol. Falla → se registra, no rompe la acción. */
@@ -39,11 +33,34 @@ function isRateLimit(err: { status?: number; code?: string }): boolean {
   return err.status === 429 || err.code === 'over_email_send_rate_limit' || err.code === 'over_request_rate_limit'
 }
 
+/** Estado de una cuenta de Auth: activa (confirmó o entró) y si tiene membresía superadmin. */
+async function accountInfo(db: Service, userId: string): Promise<(ExistingUser & { email: string }) | null> {
+  const [{ data: u, error }, { data: sa, error: saErr }] = await Promise.all([
+    db.auth.admin.getUserById(userId),
+    db.from('members').select('id').eq('user_id', userId).is('tenant_id', null).limit(1),
+  ])
+  if (error || !u?.user || saErr) throw error ?? saErr ?? new Error('sin usuario')
+  return { id: userId, email: u.user.email ?? '', active: memberStatus(u.user) === 'active', superadmin: (sa ?? []).length > 0 }
+}
+
+/** `inviteUserByEmail` con `redirectTo` al `/admin/aceptar` del host de la request. GoTrue reenvía a no confirmados. */
+async function sendInvite(db: Service, email: string): Promise<SendResult> {
+  const h = await headers()
+  const redirectTo = inviteRedirectUrl(requestHost(h.get('host') ?? '', h.get('x-forwarded-host')))
+  if (!redirectTo) return { ok: false, reason: 'send_failed' }
+  const { data, error } = await db.auth.admin.inviteUserByEmail(email, { redirectTo })
+  if (error || !data?.user) {
+    if (error?.code === 'email_address_invalid' || error?.code === 'validation_failed') return { ok: false, reason: 'invalid_email' }
+    if (!error || !isRateLimit(error)) logApiError('admin_invite:send', error ?? new Error('sin usuario'))
+    return { ok: false, reason: 'send_failed' }
+  }
+  return { ok: true, userId: data.user.id }
+}
+
 /**
- * Invita por correo (rol Administrador o Vendedor + su vendedor). Si el correo ya existe en Auth no se
- * reenvía nada: solo se agrega la membresía. Si no, `inviteUserByEmail` con `redirectTo` al
- * `/admin/aceptar` del host de la request y después la fila `members`; si esta falla, se borra el
- * usuario recién invitado. Error al enviar (límite de correos de Supabase, etc.) → sin membresía.
+ * Invita por correo (rol Administrador o Vendedor + su vendedor). Ver `decideInvite`: cuenta activa →
+ * solo membresía; cuenta pendiente → se reenvía la invitación; correo nuevo → invitación + membresía;
+ * membresía superadmin → se rechaza. Error al enviar (límite de correos de Supabase, etc.) → sin membresía.
  */
 export async function inviteUser(input: unknown): Promise<ListActionResult> {
   const member = await requireMember(['admin', 'superadmin'])
@@ -61,47 +78,76 @@ export async function inviteUser(input: unknown): Promise<ListActionResult> {
     if (!seller) return { ok: false, error: 'Revisa los campos marcados.', fieldErrors: { seller_id: 'Elige un vendedor de la lista.' } }
   }
 
-  const { data: existingId, error: lookupErr } = await db.rpc('auth_user_id_by_email', { p_email: email })
-  if (lookupErr) {
-    logApiError('admin_invite:lookup', lookupErr)
+  const inserted: { id: string | null } = { id: null }
+  try {
+    const { outcome } = await decideInvite(email, {
+      lookup: async (e) => {
+        const { data: id, error } = await db.rpc('auth_user_id_by_email', { p_email: e })
+        if (error) throw error
+        return typeof id === 'string' ? accountInfo(db, id) : null
+      },
+      send: (e) => sendInvite(db, e),
+      insertMember: async (userId) => {
+        const { data, error } = await db
+          .from('members')
+          .insert({ tenant_id: member.tenantId, role, seller_id, user_id: userId })
+          .select('id')
+          .single()
+        if (error) {
+          if (error.code === '23505') return 'duplicate'
+          logApiError('admin_invite:member', error)
+          return 'error'
+        }
+        inserted.id = data.id
+        return 'ok'
+      },
+      deleteUser: async (userId) => {
+        const { error } = await db.auth.admin.deleteUser(userId)
+        if (error) logApiError('admin_invite:rollback', error)
+      },
+    })
+    if (inserted.id) await audit(db, member.tenantId, member.userId, outcome === 'added_existing' ? 'add_member' : 'invite_member', inserted.id, role)
+    const res = inviteOutcomeResult(outcome, email)
+    if (res.ok) refresh()
+    return res
+  } catch (err) {
+    logApiError('admin_invite', err)
     return { ok: false, error: MESSAGES.internal }
   }
+}
 
-  const row = { tenant_id: member.tenantId, role, seller_id }
-  if (typeof existingId === 'string') {
-    const { data: inserted, error } = await db.from('members').insert({ ...row, user_id: existingId }).select('id').single()
-    if (error) {
-      if (error.code === '23505') return { ok: false, error: ALREADY_MEMBER }
-      logApiError('admin_invite:member', error)
-      return { ok: false, error: MESSAGES.internal }
-    }
-    await audit(db, member.tenantId, member.userId, 'add_member', inserted.id, role)
+/** Reenvía la invitación a un miembro de este cliente cuya cuenta sigue pendiente. */
+export async function resendInvite(memberId: unknown): Promise<ListActionResult> {
+  const member = await requireMember(['admin', 'superadmin'])
+  const id = z.uuid().safeParse(memberId)
+  if (!id.success) return { ok: false, error: MESSAGES.invalid_input }
+  const db = createServiceClient()
+  const { data: target, error } = await db
+    .from('members')
+    .select('id, user_id, role')
+    .eq('id', id.data)
+    .eq('tenant_id', member.tenantId)
+    .in('role', ['admin', 'seller'])
+    .maybeSingle()
+  if (error) {
+    logApiError('admin_resend_invite:read', error)
+    return { ok: false, error: MESSAGES.internal }
+  }
+  if (!target) return { ok: false, error: GONE }
+  try {
+    const user = await accountInfo(db, target.user_id)
+    if (!user?.email) return { ok: false, error: MESSAGES.internal }
+    const { outcome } = await decideResend(user, (e) => sendInvite(db, e))
+    if (outcome === 'resent') await audit(db, member.tenantId, member.userId, 'resend_invite', target.id, target.role)
+    const res = inviteOutcomeResult(outcome, user.email)
+    // El error de correo no tiene campo en la fila: se muestra como texto general.
+    if (!res.ok) return { ok: false, error: res.fieldErrors?.email ?? res.error }
     refresh()
-    return { ok: true, message: INVITE_EXISTING_USER }
-  }
-
-  const h = await headers()
-  const redirectTo = inviteRedirectUrl(requestHost(h.get('host') ?? '', h.get('x-forwarded-host')))
-  if (!redirectTo) return { ok: false, error: MESSAGES.internal }
-  const { data: invited, error: inviteErr } = await db.auth.admin.inviteUserByEmail(email, { redirectTo })
-  if (inviteErr || !invited?.user) {
-    if (inviteErr?.code === 'email_address_invalid' || inviteErr?.code === 'validation_failed') {
-      return { ok: false, error: 'Revisa los campos marcados.', fieldErrors: { email: 'Correo no válido.' } }
-    }
-    if (!inviteErr || !isRateLimit(inviteErr)) logApiError('admin_invite:send', inviteErr ?? new Error('sin usuario'))
-    return { ok: false, error: INVITE_SEND_FAILED }
-  }
-
-  const { data: inserted, error: memberErr } = await db.from('members').insert({ ...row, user_id: invited.user.id }).select('id').single()
-  if (memberErr) {
-    logApiError('admin_invite:member', memberErr)
-    const { error: delErr } = await db.auth.admin.deleteUser(invited.user.id)
-    if (delErr) logApiError('admin_invite:rollback', delErr)
+    return res
+  } catch (err) {
+    logApiError('admin_resend_invite', err)
     return { ok: false, error: MESSAGES.internal }
   }
-  await audit(db, member.tenantId, member.userId, 'invite_member', inserted.id, role)
-  refresh()
-  return { ok: true, message: `Invitación enviada a ${email}.` }
 }
 
 /**

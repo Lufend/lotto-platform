@@ -1,10 +1,10 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Loader2, Send, UserMinus } from 'lucide-react'
+import { Loader2, MailPlus, Send, UserMinus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SelectField, TextField } from '@/components/admin/raffles/fields'
-import { inviteUser, removeAccess } from '@/lib/admin/actions/users'
+import { inviteUser, removeAccess, resendInvite } from '@/lib/admin/actions/users'
 import { issuesByKey } from '@/lib/admin/schemas'
 import { ROLE_LABEL } from '@/lib/admin/member'
 import { MEMBER_STATUS_LABEL, inviteSchema, type InviteRole } from '@/lib/admin/config-lists'
@@ -16,6 +16,7 @@ const EMPTY: Form = { email: '', role: 'admin', seller_id: '' }
 
 export function UsersManager({ members, sellers, currentUserId }: { members: MemberView[]; sellers: SellerRow[]; currentUserId: string }) {
   const [removing, setRemoving] = useState<MemberView | null>(null)
+  const resend = useListAction()
 
   return (
     <div className="space-y-6">
@@ -57,7 +58,20 @@ export function UsersManager({ members, sellers, currentUserId }: { members: Mem
                           {MEMBER_STATUS_LABEL[m.status]}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                        {m.status === 'invited' && !self ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={resend.pending}
+                            aria-label={`Reenviar invitación a ${m.email}`}
+                            onClick={() => resend.run(() => resendInvite(m.id))}
+                          >
+                            <MailPlus aria-hidden />
+                            Reenviar invitación
+                          </Button>
+                        ) : null}
                         {self ? null : (
                           <Button type="button" variant="ghost" size="sm" aria-label={`Quitar acceso a ${m.email}`} onClick={() => setRemoving(m)}>
                             <UserMinus aria-hidden />

@@ -244,15 +244,17 @@ test('usuarios: invitar vendedor → "Invitación enviada" → quitar acceso; cu
     // Sin envío (límite de Supabase o dominio .test rechazado por su remitente): sin membresía.
     expect(await sql`select 1 from members m join auth.users u on u.id = m.user_id where lower(u.email) = ${email}`).toHaveLength(0)
     await expect(page.getByRole('row').filter({ hasText: email })).toHaveCount(0)
-    // Invitación pendiente creada sin correo (generateLink no envía nada); al invitar de nuevo el panel
-    // detecta la cuenta y solo da acceso. Así se prueba el estado "Invitación enviada" y quitar acceso.
+    // Invitación pendiente creada sin correo (generateLink no envía nada) y su membresía por SQL (preparación):
+    // así se prueban el estado "Invitación enviada", "Reenviar invitación" y quitar acceso sin depender del correo.
     if (!authUser) {
       const { data: link, error } = await authAdmin.auth.admin.generateLink({ type: 'invite', email })
       expect(error).toBeNull()
       authUser = { id: link.user!.id } as typeof authUser
       created.users.push(authUser.id)
     }
-    await page.getByRole('button', { name: 'Invitar' }).click()
+    const [v2] = await sql`select id from sellers where tenant_id = ${tenantId} and name = 'Vendedor 2' order by sort_order limit 1`
+    await sql`insert into members (user_id, tenant_id, role, seller_id) values (${authUser.id}, ${tenantId}, 'seller', ${v2.id})`
+    await page.reload()
   }
 
   expect(authUser).toBeTruthy()
@@ -266,7 +268,18 @@ test('usuarios: invitar vendedor → "Invitación enviada" → quitar acceso; cu
   await expect(row).toContainText('Vendedor')
   await expect(row).toContainText('Vendedor 2')
   await expect(row).toContainText('Invitación enviada')
+  const resendBtn = row.getByRole('button', { name: `Reenviar invitación a ${email}` })
+  await expect(resendBtn).toBeVisible()
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS_DIR, 'task-11-usuarios.png') })
+  if (branch !== 'sent') {
+    // Un correo como máximo por corrida: solo se reenvía cuando el primer envío no salió. El remitente sigue
+    // limitado o rechaza .test → mensaje de error y la membresía sigue igual.
+    await resendBtn.click()
+    const resent = page.getByText(`Invitación reenviada a ${email}.`)
+    const failed = page.getByText(/No se pudo enviar la invitación; intenta más tarde\.|Correo no válido\./)
+    await expect(resent.or(failed).first()).toBeVisible({ timeout: 30_000 })
+    expect(await sql`select 1 from members where id = ${m.id}`).toHaveLength(1)
+  }
 
   await row.getByRole('button', { name: `Quitar acceso a ${email}` }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Quitar acceso' }).click()

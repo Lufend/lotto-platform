@@ -1,0 +1,94 @@
+import { INVITE_EXISTING_USER, INVITE_SEND_FAILED, type ListActionResult } from '@/lib/admin/config-lists'
+import { MESSAGES } from '@/lib/domain/messages'
+
+/**
+ * Decisión de "Invitar" / "Reenviar invitación" (pura, con dependencias inyectadas para probarla sin Auth).
+ * - Correo con membresía superadmin → se rechaza sin crear nada.
+ * - Cuenta ACTIVA (confirmó o ya entró) → solo se agrega la membresía (no se envía correo).
+ * - Cuenta pendiente (invitada sin confirmar) → se reenvía la invitación (GoTrue reenvía a no confirmados)
+ *   y se agrega la membresía si faltaba; si el envío falla, no se crea membresía.
+ * - Correo nuevo → invitación + membresía; si la membresía falla se borra el usuario recién creado.
+ */
+
+export type ExistingUser = { id: string; active: boolean; superadmin: boolean }
+export type SendResult = { ok: true; userId: string } | { ok: false; reason: 'invalid_email' | 'send_failed' }
+export type InsertResult = 'ok' | 'duplicate' | 'error'
+
+export type InviteDeps = {
+  lookup: (email: string) => Promise<ExistingUser | null>
+  send: (email: string) => Promise<SendResult>
+  insertMember: (userId: string) => Promise<InsertResult>
+  deleteUser: (userId: string) => Promise<void>
+}
+
+export type InviteOutcome =
+  | 'refused_superadmin'
+  | 'already_member'
+  | 'added_existing'
+  | 'invited'
+  | 'resent'
+  | 'invalid_email'
+  | 'send_failed'
+  | 'error'
+
+export const ALREADY_MEMBER = 'Ese correo ya tiene acceso a este panel.'
+export const SUPERADMIN_REFUSED = 'Ese correo no se puede agregar.'
+export const ALREADY_ACTIVE = 'Este usuario ya activó su cuenta; no hace falta reenviar.'
+
+export async function decideInvite(email: string, deps: InviteDeps): Promise<{ outcome: InviteOutcome; userId?: string }> {
+  const existing = await deps.lookup(email)
+  if (existing?.superadmin) return { outcome: 'refused_superadmin' }
+
+  if (existing?.active) {
+    const ins = await deps.insertMember(existing.id)
+    if (ins === 'duplicate') return { outcome: 'already_member', userId: existing.id }
+    if (ins === 'error') return { outcome: 'error' }
+    return { outcome: 'added_existing', userId: existing.id }
+  }
+
+  const sent = await deps.send(email)
+  if (!sent.ok) return { outcome: sent.reason }
+  const userId = existing?.id ?? sent.userId
+  const ins = await deps.insertMember(userId)
+  if (ins === 'error') {
+    if (!existing) await deps.deleteUser(sent.userId)
+    return { outcome: 'error' }
+  }
+  if (existing) return { outcome: ins === 'duplicate' ? 'resent' : 'invited', userId }
+  return { outcome: 'invited', userId }
+}
+
+/** Reenviar a un miembro ya listado: solo si su cuenta sigue pendiente y no es superadmin. */
+export async function decideResend(
+  user: ExistingUser & { email: string },
+  send: InviteDeps['send'],
+): Promise<{ outcome: 'resent' | 'already_active' | 'refused_superadmin' | 'invalid_email' | 'send_failed' }> {
+  if (user.superadmin) return { outcome: 'refused_superadmin' }
+  if (user.active) return { outcome: 'already_active' }
+  const sent = await send(user.email)
+  return sent.ok ? { outcome: 'resent' } : { outcome: sent.reason }
+}
+
+/** Texto para el usuario de cada resultado. */
+export function inviteOutcomeResult(outcome: InviteOutcome | 'already_active', email: string): ListActionResult {
+  switch (outcome) {
+    case 'invited':
+      return { ok: true, message: `Invitación enviada a ${email}.` }
+    case 'resent':
+      return { ok: true, message: `Invitación reenviada a ${email}.` }
+    case 'added_existing':
+      return { ok: true, message: INVITE_EXISTING_USER }
+    case 'already_member':
+      return { ok: false, error: ALREADY_MEMBER }
+    case 'refused_superadmin':
+      return { ok: false, error: SUPERADMIN_REFUSED }
+    case 'already_active':
+      return { ok: false, error: ALREADY_ACTIVE }
+    case 'invalid_email':
+      return { ok: false, error: 'Revisa los campos marcados.', fieldErrors: { email: 'Correo no válido.' } }
+    case 'send_failed':
+      return { ok: false, error: INVITE_SEND_FAILED }
+    default:
+      return { ok: false, error: MESSAGES.internal }
+  }
+}
