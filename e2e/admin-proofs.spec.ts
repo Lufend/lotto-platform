@@ -234,6 +234,40 @@ test.describe('admin', () => {
     const v = await verifierCard(page, n)
     await expect(v.getByText('NO PAGADO')).toBeVisible()
   })
+  test('APROBAR paga solo los boletos que se vieron, no los de un comprobante más nuevo', async ({ page, request }) => {
+    test.setTimeout(90_000)
+    await cleanup()
+    const a = await reserveAndUpload(request)
+
+    await page.goto('/admin/comprobantes')
+    const card = proofCard(page)
+    await expect(card).toHaveCount(1)
+    await expect(card.getByText(pad(a), { exact: true })).toBeVisible()
+
+    // Con la cola ya cargada, el mismo cliente aparta otro boleto y sube un segundo comprobante.
+    const b = await reserveAndUpload(request)
+    const [tb] = await sql`select status from tickets where raffle_id = ${raffle.id} and sign = 0 and number = ${b}`
+    expect(tb.status).toBe('in_review')
+
+    await card.getByRole('button', { name: 'APROBAR' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Aprobar comprobante' })
+    await expect(dlg.getByRole('checkbox')).toHaveCount(1)
+    await expect(dlg.getByRole('checkbox', { name: pad(a) })).toBeChecked()
+    await dlg.getByRole('button', { name: 'Aprobar 1 boleto' }).click()
+    await expect(dlg).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: 'Pago aprobado' })).toContainText('1 boleto pagado.')
+
+    const rows = await sql`
+      select number, status from tickets where raffle_id = ${raffle.id} and sign = 0 and number in (${a}, ${b})`
+    const status = Object.fromEntries(rows.map((r) => [r.number as number, r.status as string]))
+    expect(status).toEqual({ [a]: 'paid', [b]: 'in_review' })
+
+    // El comprobante B sigue pendiente con su boleto en revisión.
+    const pendingB = proofCard(page)
+    await expect(pendingB).toHaveCount(1)
+    await expect(pendingB.getByText(pad(b), { exact: true })).toBeVisible()
+    await expect(pendingB.getByRole('button', { name: 'APROBAR' })).toBeEnabled()
+  })
 })
 
 test.describe('seller', () => {

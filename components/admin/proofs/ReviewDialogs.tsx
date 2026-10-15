@@ -15,13 +15,19 @@ import type { Approved } from './ProofsView'
 const key = (t: { number: number; sign: number }) => `${t.sign}-${t.number}`
 const CHECKBOX = 'size-4 cursor-pointer accent-brand'
 
-/** APROBAR: por defecto todos los boletos en revisión del contacto en la rifa; se pueden desmarcar. */
+/** Máximo de boletos por aprobación (`admin_review_proof` acepta 1–1000 items). */
+const MAX_APPROVE = 1000
+
+/**
+ * APROBAR: por defecto todos los boletos en revisión que muestra la tarjeta; se pueden desmarcar. Siempre se
+ * manda la lista explícita: así no se pagan boletos de un comprobante más nuevo que el admin no vio.
+ */
 export function ApproveDialog({ proof, onClose, onDone }: { proof: ProofView; onClose: () => void; onDone: (a: Approved) => void }) {
   const inReview = proof.tickets.filter((t) => t.status === 'in_review')
   const [checked, setChecked] = useState<Set<string>>(() => new Set(inReview.map(key)))
   const [error, setError] = useState<string | null>(null)
   const [pending, start] = useTransition()
-  const all = checked.size === inReview.length
+  const tooMany = checked.size > MAX_APPROVE
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -30,7 +36,11 @@ export function ApproveDialog({ proof, onClose, onDone }: { proof: ProofView; on
       setError('Elige al menos un boleto.')
       return
     }
-    const items = all ? null : inReview.filter((t) => checked.has(key(t))).map((t) => ({ number: t.number, sign: t.sign }))
+    if (tooMany) {
+      setError(`Máximo ${MAX_APPROVE} boletos por aprobación.`)
+      return
+    }
+    const items = inReview.filter((t) => checked.has(key(t))).map((t) => ({ number: t.number, sign: t.sign }))
     start(async () => {
       try {
         const res = await approveProof(proof.id, items)
@@ -81,12 +91,15 @@ export function ApproveDialog({ proof, onClose, onDone }: { proof: ProofView; on
               )
             })}
           </fieldset>
+          {tooMany ? (
+            <p className="text-xs font-medium text-amber-800">Máximo {MAX_APPROVE} boletos por aprobación: desmarca algunos.</p>
+          ) : null}
           <FormError>{error}</FormError>
           <DialogFooter className="m-0 rounded-none border-0 bg-transparent p-0">
             <Button type="button" variant="outline" className="h-9" onClick={onClose} disabled={pending}>
               Cancelar
             </Button>
-            <Button type="submit" className="h-9" disabled={pending || checked.size === 0}>
+            <Button type="submit" className="h-9" disabled={pending || checked.size === 0 || tooMany}>
               {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
               {checked.size === 1 ? 'Aprobar 1 boleto' : `Aprobar ${checked.size} boletos`}
             </Button>

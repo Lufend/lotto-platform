@@ -69,18 +69,19 @@ function failure(error: { code?: string; message?: string }): { ok: false; error
   return { ok: false, error: message(code) }
 }
 
-/** Aprueba: los boletos en revisión del contacto en esa rifa (o solo `items`) pasan a pagado. */
-export async function approveProof(proofId: string, items: TicketKey[] | null): Promise<ApproveResult> {
+/**
+ * Aprueba: los `items` (los boletos en revisión que el admin vio y marcó, 1–1000) pasan a pagado.
+ * Nunca se manda `p_items = null`: la RPC pagaría todo lo que esté en revisión al ejecutarse, incluso
+ * boletos de un comprobante más nuevo que el admin no revisó.
+ */
+export async function approveProof(proofId: string, items: TicketKey[]): Promise<ApproveResult> {
   const member = await requireMember()
   const supabase = await createServerSupabase()
   const proof = await loadProof(supabase, member, proofId)
   if ('error' in proof) return { ok: false, error: proof.error }
-  let pItems: TicketKey[] | null = null
-  if (items !== null) {
-    const parsed = itemsSchema.safeParse(items)
-    if (!parsed.success) return { ok: false, error: 'Elige al menos un boleto.' }
-    pItems = parsed.data
-  }
+  const parsed = itemsSchema.safeParse(items)
+  if (!parsed.success) return { ok: false, error: 'Elige entre 1 y 1000 boletos.' }
+  const pItems = parsed.data
 
   const { data, error } = await review(supabase, { p_proof_id: proof.id, p_approve: true, p_reason: null, p_items: pItems })
   if (error) return failure(error)
