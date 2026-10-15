@@ -6,11 +6,7 @@ import { requireMember, type MemberContext } from '@/lib/admin/session'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcErrorCode, type RpcErrorCode } from '@/lib/api/errors'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
-import { getTicketsRaffle } from '@/lib/admin/tickets'
 import { fullNameOf } from '@/lib/admin/proofs'
-import { paymentConfirmedWaLink } from '@/lib/admin/messages'
-import { getTenantConfig } from '@/lib/public-data'
-import { loadPublicTenant } from '@/lib/tenant'
 import type { TicketKey } from '@/lib/admin/ticket-list'
 
 /**
@@ -20,7 +16,7 @@ import type { TicketKey } from '@/lib/admin/ticket-list'
  */
 
 export type ApproveResult =
-  | { ok: true; paid: number; fullName: string; whatsappUrl: string | null }
+  | { ok: true; paid: number; fullName: string }
   | { ok: false; error: string }
 export type RejectResult = { ok: true; returned: number } | { ok: false; error: string }
 
@@ -89,39 +85,28 @@ export async function approveProof(proofId: string, items: TicketKey[]): Promise
   refresh()
   const paid = Number((data as { paid?: number } | null)?.paid ?? 0)
 
-  // Enlace "pago confirmado" (mejor esfuerzo: si falla la lectura, el pago ya quedó registrado).
-  let whatsappUrl: string | null = null
+  // Nombre para el aviso (mejor esfuerzo: si falla la lectura, el pago ya quedó registrado).
   let fullName = ''
   try {
-    const [raffle, contact, tickets, config, tenant] = await Promise.all([
-      getTicketsRaffle(member.tenantId, proof.raffle_id),
-      supabase.from('contacts').select('phone, name, last_name').eq('id', proof.contact_id).eq('tenant_id', member.tenantId).maybeSingle(),
-      supabase.from('tickets').select('number').eq('raffle_id', proof.raffle_id).eq('contact_id', proof.contact_id).eq('status', 'paid'),
-      getTenantConfig(member.tenantId),
-      loadPublicTenant(member.tenantId),
-    ])
-    if (contact.error || tickets.error) throw contact.error ?? tickets.error
-    const c = contact.data as { phone: string; name: string | null; last_name: string | null } | null
-    const numbers = ((tickets.data ?? []) as { number: number }[]).map((t) => Number(t.number))
-    if (c) fullName = fullNameOf(c.name, c.last_name)
-    if (raffle && c && numbers.length > 0) {
-      whatsappUrl = paymentConfirmedWaLink({
-        template: config.templates.payment_confirmed,
-        countryCode: tenant.phone_country_code,
-        phone: c.phone,
-        raffleName: raffle.name,
-        fullName,
-        numbers,
-        digits: raffle.digits,
-      })
-    }
+    const { data: c, error: cErr } = await supabase
+      .from('contacts')
+      .select('name, last_name')
+      .eq('id', proof.contact_id)
+      .eq('tenant_id', member.tenantId)
+      .maybeSingle()
+    if (cErr) throw cErr
+    const row = c as { name: string | null; last_name: string | null } | null
+    if (row) fullName = fullNameOf(row.name, row.last_name)
   } catch (err) {
-    logApiError('admin_proof_message', err)
+    logApiError('admin_proof_contact', err)
   }
-  return { ok: true, paid, fullName, whatsappUrl }
+  return { ok: true, paid, fullName }
 }
 
-/** Rechaza con motivo (≤ 200): los boletos en revisión vuelven a apartado con nueva fecha límite. */
+/**
+ * Rechaza con motivo (≤ 200, el participante lo ve en el verificador): los boletos en revisión vuelven a
+ * apartado sin fecha límite (solo el admin los libera).
+ */
 export async function rejectProof(proofId: string, reason: string): Promise<RejectResult> {
   const member = await requireMember()
   const r = typeof reason === 'string' ? reason.trim() : ''

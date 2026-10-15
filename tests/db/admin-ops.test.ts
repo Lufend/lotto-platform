@@ -323,35 +323,27 @@ describe('admin_review_proof', () => {
     expect(r).toEqual({ res: { paid: 1, returned: 0 }, s52: 'paid', s53: 'in_review' })
   })
 
-  test('rechazar → proof rejected, boletos reserved, expires_at ≈ now()+60 min', async () => {
+  test('rechazar → proof rejected, boletos reserved sin vencimiento; release_expired no los libera', async () => {
     const c = await proofCase({ numbers: [54, 55] })
     await expect(asUser(adminA.id, (tx) => tx`select admin_review_proof(${c.proofId}, false, null)`)).rejects.toThrow(/invalid_input/)
     const r = await asUser(adminA.id, async (tx) => {
+      await asOwner(tx)
+      // Una reserva ya vencida: tras el rechazo deja de vencer (expires_at null).
+      await tx`update reservations set expires_at = now() - interval '1 minute' where id = ${c.reservationId}`
+      await tx`set local role authenticated`
       const [{ res }] = await tx`select admin_review_proof(${c.proofId}, false, 'Comprobante ilegible') as res`
       await asOwner(tx)
       const [p] = await tx`select status, reject_reason from payment_proofs where id = ${c.proofId}`
+      const [rv] = await tx`select expires_at from reservations where id = ${c.reservationId}`
+      await tx`select release_expired()`
       const tk = await tx`select status from tickets where reservation_id = ${c.reservationId}`
-      const [rv] = await tx`select expires_at > now() + interval '59 minutes' and expires_at < now() + interval '61 minutes' as ok
-        from reservations where id = ${c.reservationId}`
-      return { res, p, tk, ok: rv.ok }
+      return { res, p, tk, expiresAt: rv.expires_at }
     })
     expect(r.res).toEqual({ paid: 0, returned: 2 })
     expect(r.p).toEqual({ status: 'rejected', reject_reason: 'Comprobante ilegible' })
+    expect(r.expiresAt).toBeNull()
+    expect(r.tk).toHaveLength(2)
     expect(r.tk.every((t: any) => t.status === 'reserved')).toBe(true)
-    expect(r.ok).toBe(true)
-  })
-
-  test('rifa sin vencimiento → expires_at null al rechazar', async () => {
-    const c = await proofCase({ numbers: [56] })
-    const r = await asUser(adminA.id, async (tx) => {
-      await asOwner(tx)
-      await tx`update raffles set reservation_minutes = null where id = ${a.raffleId}`
-      await tx`set local role authenticated`
-      await tx`select admin_review_proof(${c.proofId}, false, 'x')`
-      await asOwner(tx)
-      return (await tx`select expires_at from reservations where id = ${c.reservationId}`)[0].expires_at
-    })
-    expect(r).toBeNull()
   })
 
   test('revisar dos veces → invalid_input; inexistente → not_found', async () => {

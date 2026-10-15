@@ -2,14 +2,14 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, MessageCircle, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PROOF_PAGE_SIZE, PROOF_STATUSES, PROOF_TAB_LABEL, proofQuery, type ProofStatus, type ProofView } from '@/lib/admin/proof-list'
 import { ProofCard } from './ProofCard'
 
 const nf = (n: number) => n.toLocaleString('es-MX')
 
-export type Approved = { fullName: string; paid: number; whatsappUrl: string | null }
+export type Approved = { fullName: string; paid: number }
 
 const EMPTY: Record<ProofStatus, string> = {
   pending: 'No hay comprobantes pendientes.',
@@ -19,7 +19,7 @@ const EMPTY: Record<ProofStatus, string> = {
 
 /**
  * Cola de comprobantes (cliente). Pestaña y página viven en la URL; la lista se pinta en el servidor.
- * Tras aprobar se muestra el enlace "WHATSAPP: PAGO CONFIRMADO" (la tarjeta sale de Pendientes).
+ * Tras aprobar se muestra un aviso con los boletos pagados (la tarjeta sale de Pendientes).
  */
 export function ProofsView({
   status,
@@ -63,13 +63,6 @@ export function ProofsView({
             Pago aprobado{approved.fullName ? ` de ${approved.fullName}` : ''}:{' '}
             {approved.paid === 1 ? '1 boleto pagado.' : `${nf(approved.paid)} boletos pagados.`}
           </p>
-          {approved.whatsappUrl ? (
-            <Button asChild className="h-9 bg-emerald-600 font-semibold text-white hover:bg-emerald-700">
-              <a href={approved.whatsappUrl} target="_blank" rel="noopener noreferrer">
-                <MessageCircle aria-hidden /> WHATSAPP: PAGO CONFIRMADO
-              </a>
-            </Button>
-          ) : null}
           <Button variant="ghost" size="icon" className="size-8" aria-label="Cerrar aviso" onClick={() => setApproved(null)}>
             <X aria-hidden />
           </Button>

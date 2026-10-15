@@ -99,6 +99,33 @@ describe('lookup_tickets', () => {
     expect(p2.items.map((i: any) => i.number)).toEqual([501])
     expect(p2.next_cursor).toBeNull()
   })
+  test('proofs: por teléfono los del contacto en la rifa (estado, motivo, fecha; más reciente primero, máx 10); por número []', async () => {
+    const own = await tenant()
+    const r = await reserve(own, [5])
+    const q = (query: string): Promise<any> =>
+      sql`select lookup_tickets(${own.tenantId}, ${own.raffleId}, ${query}, ${null}, ${nextIp()}) as r`.then((x) => x[0].r)
+    expect((await q(r.phone)).proofs).toEqual([])
+    const [c] = await sql`select id from contacts where tenant_id = ${own.tenantId} and phone = ${r.phone}`
+    const path = (i: number) => `${own.tenantId}/${own.raffleId}/${r.phone}/p${i}.jpg`
+    for (let i = 0; i < 11; i++) {
+      await sql`insert into payment_proofs(tenant_id, raffle_id, contact_id, storage_path, status, reject_reason, created_at)
+        values (${own.tenantId}, ${own.raffleId}, ${c.id}, ${path(i)}, 'rejected', ${'Motivo ' + i}, now() - make_interval(mins => ${60 - i}))`
+    }
+    await sql`insert into payment_proofs(tenant_id, raffle_id, contact_id, storage_path, status)
+      values (${own.tenantId}, ${own.raffleId}, ${c.id}, ${path(99)}, 'pending')`
+    const byPhone = await q(r.phone)
+    expect(byPhone.items.map((i: any) => i.number)).toEqual([5])
+    expect(byPhone.proofs).toHaveLength(10)
+    expect(Object.keys(byPhone.proofs[0]).sort()).toEqual(['created_at', 'reject_reason', 'status'])
+    expect(byPhone.proofs[0]).toMatchObject({ status: 'pending', reject_reason: null })
+    expect(byPhone.proofs[1]).toMatchObject({ status: 'rejected', reject_reason: 'Motivo 10' })
+    expect(byPhone.proofs[9].reject_reason).toBe('Motivo 2')
+    const text = JSON.stringify(byPhone)
+    expect(text).not.toContain(r.phone)
+    expect(text).not.toContain('.jpg')
+    expect((await q('5')).proofs).toEqual([])
+    expect((await q(rndPhone())).proofs).toEqual([])
+  })
   test('límite 30/min por IP', async () => {
     const ip = nextIp()
     const rs = []

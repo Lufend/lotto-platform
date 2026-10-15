@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { FileText, ImageOff, MessageCircle } from 'lucide-react'
+import { FileText, ImageOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatPhone } from '@/lib/domain/phone'
@@ -91,13 +91,6 @@ export function ProofCard({
                 RECHAZAR
               </Button>
             </>
-          ) : null}
-          {proof.status === 'approved' && proof.whatsappUrl ? (
-            <Button asChild variant="outline" className="h-9 bg-white font-semibold">
-              <a href={proof.whatsappUrl} target="_blank" rel="noopener noreferrer">
-                <MessageCircle aria-hidden /> WHATSAPP: PAGO CONFIRMADO
-              </a>
-            </Button>
           ) : null}
         </div>
       </div>

@@ -49,7 +49,7 @@ export function ApproveDialog({ proof, onClose, onDone }: { proof: ProofView; on
           return
         }
         toast.success(res.paid === 1 ? '1 boleto marcado como pagado.' : `${res.paid} boletos marcados como pagados.`)
-        onDone({ fullName: res.fullName, paid: res.paid, whatsappUrl: res.whatsappUrl })
+        onDone({ fullName: res.fullName, paid: res.paid })
       } catch {
         setError(MESSAGES.internal)
       }
@@ -110,7 +110,7 @@ export function ApproveDialog({ proof, onClose, onDone }: { proof: ProofView; on
   )
 }
 
-/** RECHAZAR: motivo obligatorio (≤ 200); los boletos vuelven a "apartado" con nueva fecha límite. */
+/** RECHAZAR: motivo obligatorio (≤ 200, visible para el participante); los boletos quedan apartados sin límite. */
 export function RejectDialog({ proof, onClose }: { proof: ProofView; onClose: () => void }) {
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -145,11 +145,11 @@ export function RejectDialog({ proof, onClose }: { proof: ProofView; onClose: ()
           <DialogHeader>
             <DialogTitle>Rechazar comprobante</DialogTitle>
             <DialogDescription>
-              Los boletos en revisión de {proof.fullName || 'este contacto'} vuelven a &quot;apartado&quot; con una nueva fecha límite
-              para pagar.
+              Los boletos en revisión de {proof.fullName || 'este contacto'} vuelven a &quot;apartado&quot; sin límite de tiempo: solo
+              un administrador puede liberarlos.
             </DialogDescription>
           </DialogHeader>
-          <FormField id="reject-reason" label="Motivo" hint="Obligatorio, máx 200 caracteres.">
+          <FormField id="reject-reason" label="Motivo" hint="El participante verá este motivo en el verificador. Máx 200 caracteres.">
             <Textarea
               id="reject-reason"
               required

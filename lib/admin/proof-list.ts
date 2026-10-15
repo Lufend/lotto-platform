@@ -27,8 +27,6 @@ export type ProofView = {
   tickets: ProofTicket[]
   expectedTotal: number
   file: { kind: 'image' | 'pdf'; url: string | null }
-  /** Solo aprobados: enlace "pago confirmado" con los boletos pagados del contacto. */
-  whatsappUrl: string | null
 }
 
 type RawParams = Record<string, string | string[] | undefined> | URLSearchParams

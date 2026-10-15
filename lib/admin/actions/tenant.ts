@@ -10,7 +10,6 @@ import {
   brandSchema,
   contentSchema,
   issuesByKey,
-  templatesSchema,
   tenantPatchSchema,
 } from '@/lib/admin/schemas'
 import { tenantSettingsWriteSchema } from '@/lib/tenant-settings'
@@ -67,18 +66,6 @@ export async function saveContent(input: unknown): Promise<TenantSaveResult> {
     ...d,
     faq: (d.faq as { q: string; a: string }[]).map(({ q, a }) => ({ q: q.trim(), a: a.trim() })),
   }))
-}
-
-/**
- * Plantillas de mensajes (objeto completo: incluye `reminder` si existía). Una plantilla vacía se
- * quita del objeto para que se use la predeterminada.
- */
-export async function saveTemplates(input: unknown): Promise<TenantSaveResult> {
-  return saveSection('templates', templatesSchema, input, (d) => {
-    const templates: Record<string, string> = {}
-    for (const [k, v] of Object.entries(d)) if (typeof v === 'string' && v.trim() !== '') templates[k] = v
-    return { templates }
-  })
 }
 
 /** Opciones: el objeto `settings` completo (esquema estricto). */

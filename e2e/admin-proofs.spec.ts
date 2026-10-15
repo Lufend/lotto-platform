@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
 import { config } from 'dotenv'
@@ -11,6 +12,13 @@ config({ path: '.env.test', quiet: true })
 // reservas, comprobantes (+ su audit_log), contacto, llaves de rate limit y los objetos de Storage bajo
 // `<demo>/<D001>/8990006666/`.
 const PHONE = '8990006666'
+// IP de prueba propia (TEST-NET-2) para no gastar el cubo compartido de límites por IP (`unknown`) de las
+// demás specs; la limpieza borra solo sus llaves.
+const TEST_IP = '198.51.100.66'
+test.use({ extraHTTPHeaders: { 'x-forwarded-for': TEST_IP } })
+// Capturas 390x844 solo con SHOTS=1.
+const SHOTS = process.env.SHOTS === '1'
+const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-15-plan-3-panel')
 const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 const storage = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -52,7 +60,8 @@ async function cleanup() {
     await sql`delete from reservations where tenant_id = ${tenantId} and contact_id = any(${ids})`
     await sql`delete from contacts where tenant_id = ${tenantId} and id = any(${ids})`
   }
-  await sql`delete from rate_limits where key in (${`reserve:phone:${tenantId}:${PHONE}`}, ${`proof:phone:${tenantId}:${PHONE}`})`
+  await sql`delete from rate_limits where key in (${`reserve:phone:${tenantId}:${PHONE}`}, ${`proof:phone:${tenantId}:${PHONE}`},
+    ${`reserve:ip:${TEST_IP}`}, ${`lookup:ip:${TEST_IP}`})`
   await removeProofObjects()
 }
 
@@ -143,9 +152,9 @@ const proofCard = (page: Page) => page.getByRole('article', { name: `Comprobante
 test.describe('admin', () => {
   test.use({ storageState: storageStatePath('admin') })
 
-  test('apartar + comprobante → Pendientes con miniatura → APROBAR → verificador PAGADO', async ({ page, request }) => {
+  test('apartar + comprobante → Pendientes con miniatura → APROBAR (sin WhatsApp) → verificador PAGADO', async ({ page, request }) => {
     test.setTimeout(90_000)
-    await page.route('https://api.whatsapp.com/**', (r) => r.abort())
+    await cleanup()
     const n = await reserveAndUpload(request)
 
     await page.goto('/admin/comprobantes')
@@ -176,32 +185,24 @@ test.describe('admin', () => {
 
     const notice = page.getByRole('status').filter({ hasText: 'Pago aprobado' })
     await expect(notice).toContainText('PRUEBA COMPROBANTE')
-    const wa = notice.getByRole('link', { name: 'WHATSAPP: PAGO CONFIRMADO' })
-    const href = (await wa.getAttribute('href'))!
-    const url = new URL(href)
-    expect(url.origin + url.pathname).toBe('https://api.whatsapp.com/send')
-    expect(url.searchParams.get('phone')).toMatch(new RegExp(`${PHONE}$`))
-    const text = url.searchParams.get('text')!
-    expect(text).toContain('¡Hola PRUEBA COMPROBANTE!')
-    expect(text).toContain(`Confirmamos tu pago de *${raffle.name}*.`)
-    expect(text).toContain(`*Boletos pagados:*\n*${pad(n)}*\n`)
-    await expect(wa).toHaveAttribute('target', '_blank')
-    await expect(wa).toHaveAttribute('rel', /noopener/)
+    await expect(notice.getByRole('link')).toHaveCount(0)
+    await expect(page.getByText('WHATSAPP: PAGO CONFIRMADO')).toHaveCount(0)
     await expect(proofCard(page)).toHaveCount(0)
 
-    // Aprobados: la tarjeta queda con su enlace.
-    await page.getByRole('link', { name: 'Aprobados' }).click()
-    await expect(page).toHaveURL(/estado=approved/)
+    // Aprobados: la tarjeta queda pagada y sin enlace de WhatsApp.
+    await page.goto('/admin/comprobantes?estado=approved')
+    await expect(page.getByRole('link', { name: 'Aprobados' })).toHaveAttribute('aria-current', 'page')
     const approved = proofCard(page)
     await expect(approved.getByText('Pagado', { exact: true })).toBeVisible()
-    await expect(approved.getByRole('link', { name: 'WHATSAPP: PAGO CONFIRMADO' })).toBeVisible()
+    await expect(approved.getByRole('link')).toHaveCount(0)
 
     const v = await verifierCard(page, n)
     await expect(v.getByText('PAGADO', { exact: true })).toBeVisible()
   })
 
-  test('RECHAZAR con motivo → boletos vuelven a apartado → verificador NO PAGADO', async ({ page, request }) => {
+  test('RECHAZAR con motivo → boletos vuelven a apartado sin vencimiento → verificador NO PAGADO', async ({ page, request }) => {
     test.setTimeout(90_000)
+    await cleanup()
     const n = await reserveAndUpload(request)
 
     await page.goto('/admin/comprobantes?estado=pending')
@@ -209,7 +210,8 @@ test.describe('admin', () => {
     await expect(card).toHaveCount(1)
     await card.getByRole('button', { name: 'RECHAZAR' }).click()
     const dlg = page.getByRole('dialog', { name: 'Rechazar comprobante' })
-    await expect(dlg.getByText(/vuelven a "apartado" con una nueva fecha límite/)).toBeVisible()
+    await expect(dlg.getByText(/vuelven a "apartado" sin límite de tiempo/)).toBeVisible()
+    await expect(dlg.getByText('El participante verá este motivo en el verificador.', { exact: false })).toBeVisible()
     await dlg.getByRole('button', { name: 'Rechazar' }).click()
     // Motivo obligatorio: el formulario no se envía sin él.
     await expect(dlg).toBeVisible()
@@ -223,7 +225,7 @@ test.describe('admin', () => {
       select t.status, r.expires_at from tickets t join reservations r on r.id = t.reservation_id
       where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = ${n}`
     expect(t.status).toBe('reserved')
-    expect(new Date(t.expires_at).getTime()).toBeGreaterThan(Date.now())
+    expect(t.expires_at).toBeNull()
 
     await page.goto('/admin/comprobantes?estado=rejected')
     const rejected = proofCard(page)
@@ -267,6 +269,99 @@ test.describe('admin', () => {
     await expect(pendingB).toHaveCount(1)
     await expect(pendingB.getByText(pad(b), { exact: true })).toBeVisible()
     await expect(pendingB.getByRole('button', { name: 'APROBAR' })).toBeEnabled()
+  })
+})
+
+test.describe('ciclo completo (390x844)', () => {
+  test.use({ storageState: storageStatePath('admin'), viewport: { width: 390, height: 844 } })
+
+  test('apartar → subir en la ventana → RECHAZAR con motivo → verificador muestra motivo y cargador → subir de nuevo → pendiente → APROBAR → PAGADO', async ({ page }) => {
+    test.setTimeout(150_000)
+    await cleanup()
+    let waHits = 0
+    await page.route('https://api.whatsapp.com/**', (r) => {
+      waHits++
+      return r.abort()
+    })
+    const n = await freeNumber()
+    const file = { name: 'comprobante.jpg', mimeType: 'image/jpeg', buffer: jpeg }
+
+    // 1. Apartar en la lista: la ventana muestra cuentas, plazo y cargador.
+    await page.goto('/D001-lista')
+    await page.getByRole('textbox', { name: 'Buscar número' }).fill(pad(n))
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click()
+    const hit = page.getByRole('list', { name: 'Resultados de búsqueda' }).getByRole('button', { name: pad(n), exact: true })
+    await hit.click()
+    await expect(hit).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('region', { name: 'Tu selección' }).getByRole('button', { name: 'APARTAR' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Apartar boletos' })
+    await dlg.getByLabel('Teléfono').fill(PHONE)
+    await dlg.getByLabel('Nombre').fill('Prueba')
+    await dlg.getByLabel('Apellido').fill('Comprobante')
+    await dlg.getByLabel('Estado').selectOption(state)
+    const reserved = page.waitForResponse((r) => r.url().endsWith('/api/reserve') && r.request().method() === 'POST')
+    await dlg.getByRole('button', { name: 'APARTAR' }).click()
+    const body = await (await reserved).json()
+    expect(body.next).toEqual({ kind: 'pay' })
+    expect(JSON.stringify(body)).not.toContain('whatsapp')
+    const pay = dlg.getByRole('region', { name: 'Paga y sube tu comprobante' })
+    await expect(pay).toBeVisible()
+    await expect(pay.getByText(/^Tienes .+ para subir tu comprobante\.$/)).toBeVisible()
+    await expect(pay.getByRole('button', { name: /^Copiar / }).first()).toBeVisible()
+    const uploader = pay.getByRole('region', { name: 'Subir comprobante de pago' })
+    await uploader.getByLabel('Comprobante (imagen o PDF)').setInputFiles(file)
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS_DIR, 'task-10b-pagar.png') })
+    const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/proofs'))
+    await uploader.getByRole('button', { name: 'SUBIR COMPROBANTE' }).click()
+    // El teléfono va en el cuerpo (multipart), nunca en la URL.
+    expect((await posted).url()).not.toContain(PHONE)
+    await expect(dlg.getByText('Comprobante recibido, lo revisaremos pronto.')).toBeVisible({ timeout: 30_000 })
+    await expect(dlg.getByRole('link', { name: 'IR AL VERIFICADOR' })).toHaveAttribute('href', '/D001-verificador')
+    expect(page.url()).not.toContain(PHONE)
+    const [t1] = await sql`select status from tickets where raffle_id = ${raffle.id} and sign = 0 and number = ${n}`
+    expect(t1.status).toBe('in_review')
+
+    // 2. El admin rechaza con motivo.
+    await page.goto('/admin/comprobantes?estado=pending')
+    const card = proofCard(page)
+    await expect(card).toHaveCount(1)
+    await card.getByRole('button', { name: 'RECHAZAR' }).click()
+    const rej = page.getByRole('dialog', { name: 'Rechazar comprobante' })
+    await rej.getByLabel('Motivo').fill('La imagen no se lee')
+    await rej.getByRole('button', { name: 'Rechazar' }).click()
+    await expect(rej).toHaveCount(0)
+
+    // 3. Verificador por teléfono: aviso rojo con el motivo y cargador visible.
+    await page.goto('/D001-verificador')
+    await page.getByLabel('Teléfono o número de boleto').fill(PHONE)
+    await page.getByRole('button', { name: 'BUSCAR' }).click()
+    const ticket = page.getByRole('article', { name: `Boleto ${pad(n)}` })
+    await expect(ticket.getByText('NO PAGADO')).toBeVisible()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText(
+      'Tu comprobante fue rechazado: La imagen no se lee. Sube uno nuevo para confirmar tu participación.',
+    )
+    const again = page.getByRole('region', { name: 'Subir comprobante de pago' })
+    await expect(again).toBeVisible()
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS_DIR, 'task-10b-rechazado.png') })
+
+    // 4. Subir de nuevo → en revisión (aviso ámbar).
+    await again.getByLabel('Comprobante (imagen o PDF)').setInputFiles(file)
+    await again.getByRole('button', { name: 'SUBIR COMPROBANTE' }).click()
+    await expect(page.getByText('Comprobante recibido, lo revisaremos pronto.')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('status').filter({ hasText: 'Tu comprobante está en revisión.' })).toBeVisible()
+    await expect(ticket.getByText('EN REVISIÓN')).toBeVisible()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+
+    // 5. Aparece pendiente en el panel → APROBAR → PAGADO en el verificador.
+    await page.goto('/admin/comprobantes?estado=pending')
+    await expect(proofCard(page)).toHaveCount(1)
+    await proofCard(page).getByRole('button', { name: 'APROBAR' }).click()
+    const ap = page.getByRole('dialog', { name: 'Aprobar comprobante' })
+    await ap.getByRole('button', { name: 'Aprobar 1 boleto' }).click()
+    await expect(ap).toHaveCount(0)
+    const v = await verifierCard(page, n)
+    await expect(v.getByText('PAGADO', { exact: true })).toBeVisible()
+    expect(waHits).toBe(0)
   })
 })
 

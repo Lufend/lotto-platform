@@ -12,7 +12,6 @@ import type { TenantSaveResult } from '@/lib/admin/actions/tenant'
 const SECTIONS = [
   { href: '/admin/configuracion/marca', label: 'Marca' },
   { href: '/admin/configuracion/contenido', label: 'Contenido' },
-  { href: '/admin/configuracion/mensajes', label: 'Mensajes' },
   { href: '/admin/configuracion', label: 'Opciones' },
 ] as const
 

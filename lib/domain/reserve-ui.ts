@@ -19,19 +19,37 @@ export function unpaidFor(contact: Pick<ContactLookup, 'unpaid'> | null, raffleC
   return (contact?.unpaid ?? []).filter((u) => u.raffle_code === raffleCode)
 }
 
-/** Solo enlaces de WhatsApp (https://api.whatsapp.com/…) para la redirección automática. */
-export function isWhatsAppUrl(url: string): boolean {
-  try {
-    const u = new URL(url)
-    return u.protocol === 'https:' && u.hostname === 'api.whatsapp.com'
-  } catch {
-    return false
-  }
-}
-
 /** Solo rutas internas ("/x", no "//host" ni "javascript:") para `router.push`. */
 export function isInternalPath(url: string): boolean {
   return url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\')
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * Plazo para subir el comprobante tras apartar (`raffles.reservation_minutes`; null/0 → sin plazo):
+ * "Tienes 2 horas para subir tu comprobante.", "… 45 minutos …", "… 1 hora y 30 minutos …".
+ */
+export function payDeadlineText(minutes: number | null): string | null {
+  if (!minutes || minutes <= 0) return null
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  const parts = [h ? plural(h, 'hora', 'horas') : '', m ? plural(m, 'minuto', 'minutos') : ''].filter(Boolean)
+  return `Tienes ${parts.join(' y ')} para subir tu comprobante.`
+}
+
+/** Comprobante en el verificador (`lookup_tickets.proofs`): solo estado, motivo y fecha. */
+export type ProofSummary = { status: 'pending' | 'approved' | 'rejected'; reject_reason: string | null; created_at: string }
+
+export type ProofNotice = { kind: 'rejected'; reason: string } | { kind: 'pending' } | null
+
+/** Aviso del verificador según el comprobante más reciente: rechazado (con motivo) o en revisión. */
+export function latestProofNotice(proofs: readonly ProofSummary[] | null | undefined): ProofNotice {
+  let latest: ProofSummary | null = null
+  for (const p of proofs ?? []) if (!latest || Date.parse(p.created_at) > Date.parse(latest.created_at)) latest = p
+  if (latest?.status === 'rejected') return { kind: 'rejected', reason: latest.reject_reason ?? '' }
+  if (latest?.status === 'pending') return { kind: 'pending' }
+  return null
 }
 
 /** UUID v4: `crypto.randomUUID` si existe (contexto seguro); si no, con `getRandomValues`. */

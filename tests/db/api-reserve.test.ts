@@ -47,20 +47,14 @@ describe('API de apartado', () => {
     for (const c of created) await c.cleanup()
   })
 
-  test('aparta [10,11] → 200 con link de WhatsApp', async () => {
+  test('aparta [10,11] → 200 con siguiente paso pagar (sin mensaje ni WhatsApp)', async () => {
     const res = await handleReserve(req(t.tenantId, body()))
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('no-store')
     const { result, next } = await res.json()
     expect(result.ok).toEqual([10, 11])
     expect(result.total).toBe(118)
-    expect(next.kind).toBe('whatsapp')
-    expect(next.url).toMatch(/^https:\/\/api\.whatsapp\.com\/send\?phone=521899000000[12]&text=/)
-    const text = decodeURIComponent(next.url)
-    expect(text).toContain('*2 BOLETOS APARTADOS:*')
-    expect(text).toContain('*00010*')
-    expect(text).toContain('ANA LÓPEZ')
-    expect(text).toContain('https://demo.test/pagos')
+    expect(next).toEqual({ kind: 'pay' })
   })
 
   test("teléfono '+52 899 123 4567' se normaliza y el nombre va en mayúsculas", async () => {
@@ -81,7 +75,7 @@ describe('API de apartado', () => {
     expect(c.result.reservation_id).toBe(a.result.reservation_id)
   })
 
-  test('número ya tomado con replace_taken_numbers → reemplazado y en el mensaje', async () => {
+  test('número ya tomado con replace_taken_numbers → reemplazado y siguiente paso pagar', async () => {
     const r = await tenant()
     await sql`update tenants set settings = settings || ${sql.json({ replace_taken_numbers: true })} where id = ${r.tenantId}`
     const first = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [50] })))
@@ -91,7 +85,8 @@ describe('API de apartado', () => {
     const { result, next } = await res.json()
     expect(result.replaced).toHaveLength(1)
     expect(result.replaced[0].original).toBe(50)
-    expect(decodeURIComponent(next.url)).toContain('reemplazado por')
+    expect(result.ok).toEqual([])
+    expect(next).toEqual({ kind: 'pay' })
   })
 
   test('sin reemplazo y número ya tomado → 200, next null, sin folio', async () => {
@@ -108,22 +103,12 @@ describe('API de apartado', () => {
     expect(result.folio).toBeNull()
   })
 
-  test("after_reserve 'thank_you' → redirect a gracias con folio", async () => {
+  test.each(['thank_you', 'ticket', 'whatsapp'])("after_reserve '%s' se ignora → siempre pagar", async (mode) => {
     const r = await tenant()
-    await sql`update tenants set settings = settings || ${sql.json({ after_reserve: 'thank_you' })} where id = ${r.tenantId}`
-    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId })))
-    expect(res.status).toBe(200)
-    const { result, next } = await res.json()
-    expect(next).toEqual({ kind: 'redirect', url: `/T001-gracias?folio=${encodeURIComponent(result.folio)}` })
-  })
-
-  test("after_reserve 'ticket' → redirect a boleto con el primer número", async () => {
-    const r = await tenant()
-    await sql`update tenants set settings = settings || ${sql.json({ after_reserve: 'ticket' })} where id = ${r.tenantId}`
+    await sql`update tenants set settings = settings || ${sql.json({ after_reserve: mode })} where id = ${r.tenantId}`
     const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [7, 3] })))
-    const { result, next } = await res.json()
-    expect(result.ok).toEqual([3, 7]) // la RPC devuelve `ok` ordenado
-    expect(next).toEqual({ kind: 'redirect', url: '/T001-boleto?n=3' })
+    expect(res.status).toBe(200)
+    expect((await res.json()).next).toEqual({ kind: 'pay' })
   })
 
   test('rifa gratis sin free_redirect_whatsapp → redirect a boleto', async () => {
@@ -134,35 +119,12 @@ describe('API de apartado', () => {
     expect((await res.json()).next).toEqual({ kind: 'redirect', url: '/T001-boleto?n=12' })
   })
 
-  test('zona horaria inválida en settings → igual 200, sin fecha', async () => {
+  test('rifa gratis (con o sin free_redirect_whatsapp) → redirect a boleto con el primer número', async () => {
     const r = await tenant()
-    await sql`update tenants set settings = settings || ${sql.json({ reservation_date_timezone: 'Invalid/Zone' })} where id = ${r.tenantId}`
-    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [5] })))
+    await sql`update raffles set is_free = true, free_redirect_whatsapp = true where id = ${r.raffleId}`
+    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [9, 4] })))
     expect(res.status).toBe(200)
-    expect((await res.json()).next.kind).toBe('whatsapp')
-  })
-
-  test('zona horaria válida → el mensaje lleva la fecha', async () => {
-    const r = await tenant()
-    await sql`update tenants set settings = settings || ${sql.json({ reservation_date_timezone: 'America/Mexico_City' })} where id = ${r.tenantId}`
-    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [6] })))
-    expect(decodeURIComponent((await res.json()).next.url)).toContain('(hora CDMX)')
-  })
-
-  test('include_previous_unpaid false → el mensaje no lista boletos previos', async () => {
-    const r = await tenant()
-    const p = phone()
-    const first = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, phone: p, numbers: [20] })))
-    expect(first.status).toBe(200)
-    // Con el default (true) el segundo apartado sí lista el previo.
-    const withPrev = await (await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, phone: p, numbers: [21] })))).json()
-    expect(withPrev.result.previous_unpaid.length).toBeGreaterThan(0)
-    expect(decodeURIComponent(withPrev.next.url)).toContain('apartados no pagados')
-    await sql`update tenants set settings = settings || ${sql.json({ include_previous_unpaid: false })} where id = ${r.tenantId}`
-    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, phone: p, numbers: [22] })))
-    const { result, next } = await res.json()
-    expect(result.previous_unpaid.length).toBeGreaterThan(0)
-    expect(decodeURIComponent(next.url)).not.toContain('apartados no pagados')
+    expect((await res.json()).next).toEqual({ kind: 'redirect', url: '/T001-boleto?n=4' })
   })
 
   test('rifa vencida → 409 closed', async () => {

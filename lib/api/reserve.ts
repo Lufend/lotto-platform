@@ -5,10 +5,8 @@ import { fail, failRpc, json, resolveRaffle } from '@/lib/api/read-common'
 import { normalizePhone } from '@/lib/domain/phone'
 import type { ReserveResult } from '@/lib/domain/reservation-message'
 import type { PublicRaffle } from '@/lib/public-data'
-import { loadReservationMessageContext, reservationWhatsAppUrl, siteOrigin } from '@/lib/reservation-whatsapp'
 import { clientIp, tenantIdFrom } from '@/lib/request'
 import { createServiceClient } from '@/lib/supabase/service'
-import type { TenantSettings } from '@/lib/tenant-settings'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -26,31 +24,21 @@ const BodySchema = z.object({
 })
 
 export type ReserveBody = z.infer<typeof BodySchema>
-export type ReserveNext = { kind: 'whatsapp'; url: string } | { kind: 'redirect'; url: string } | null
+
+/**
+ * Siguiente paso tras apartar: `pay` (la ventana muestra cuentas y el cargador de comprobante) o, en rifas
+ * gratis, `redirect` al boleto. Ya no hay mensaje de WhatsApp; `settings.after_reserve` se ignora.
+ */
+export type ReserveNext = { kind: 'pay' } | { kind: 'redirect'; url: string } | null
 
 const RETRYABLE = new Set(['40P01', '40001'])
 
-function nextStep(input: {
-  raffle: PublicRaffle
-  settings: TenantSettings
-  first: number
-  folio: string
-  waUrl: () => string
-}): NonNullable<ReserveNext> {
-  const { raffle, settings } = input
-  const ticketUrl = `/${raffle.code}-boleto?n=${input.first}`
-  if (raffle.is_free && !raffle.free_redirect_whatsapp) return { kind: 'redirect', url: ticketUrl }
-  switch (settings.after_reserve) {
-    case 'thank_you':
-      return { kind: 'redirect', url: `/${raffle.code}-gracias?folio=${encodeURIComponent(input.folio)}` }
-    case 'ticket':
-      return { kind: 'redirect', url: ticketUrl }
-    default:
-      return { kind: 'whatsapp', url: input.waUrl() }
-  }
+function nextStep(raffle: PublicRaffle, first: number): NonNullable<ReserveNext> {
+  if (raffle.is_free) return { kind: 'redirect', url: `/${raffle.code}-boleto?n=${first}` }
+  return { kind: 'pay' }
 }
 
-/** POST /api/reserve — aparta boletos vía `reserve_tickets` y arma el siguiente paso. */
+/** POST /api/reserve — aparta boletos vía `reserve_tickets` y devuelve el siguiente paso. */
 export async function handleReserve(req: Request): Promise<Response> {
   const headerTenant = tenantIdFrom(req)
   if (!headerTenant || !UUID.test(headerTenant)) return fail('not_found')
@@ -92,10 +80,6 @@ export async function handleReserve(req: Request): Promise<Response> {
     idempotency_key: body.idempotencyKey,
   }
 
-  // Lecturas para armar el mensaje, en paralelo con la RPC.
-  const extras = loadReservationMessageContext(tenantId, raffle.id)
-  extras.catch(() => {}) // evita rechazo no manejado si la RPC falla primero
-
   const db = createServiceClient()
   const call = () => db.rpc('reserve_tickets', { p_payload: payload, p_client_ip: clientIp(req) })
   let { data, error } = await call()
@@ -105,31 +89,5 @@ export async function handleReserve(req: Request): Promise<Response> {
   // Nada apartado (todo rechazado): sin folio ni siguiente paso; la UI muestra los rechazados.
   const first = result.ok[0] ?? result.replaced[0]?.replacement
   if (first === undefined || result.folio === null) return json({ result, next: null })
-  const folio = result.folio
-
-  let ctx: Awaited<typeof extras>
-  try {
-    ctx = await extras
-  } catch (err) {
-    logApiError('reserve', err)
-    return fail('internal')
-  }
-
-  const next = nextStep({
-    raffle,
-    settings: ctx.settings,
-    first,
-    folio,
-    waUrl: () =>
-      reservationWhatsAppUrl(ctx, {
-        raffle,
-        result,
-        fullName: `${name} ${lastName}`,
-        phone,
-        sign: body.sign,
-        paymentsUrl: `${siteOrigin(req.headers, new URL(req.url).host)}/pagos`,
-        to: result.seller_phone,
-      }),
-  })
-  return json({ result, next })
+  return json({ result, next: nextStep(raffle, first) })
 }

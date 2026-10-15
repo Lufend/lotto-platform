@@ -8,7 +8,6 @@ import { normalizePhone } from '@/lib/domain/phone'
 import type { ReserveResult as Result } from '@/lib/domain/reservation-message'
 import {
   isInternalPath,
-  isWhatsAppUrl,
   newIdempotencyKey,
   unpaidFor,
   unpaidText,
@@ -16,6 +15,7 @@ import {
 } from '@/lib/domain/reserve-ui'
 import { SIGNS, signName } from '@/lib/domain/signs'
 import type { Selection } from '@/lib/domain/selection'
+import type { PayInfo } from './PayAndUpload'
 import { ReserveResult, type ReserveNext } from './ReserveResult'
 
 const AUTO_NEXT_MS = 1_500
@@ -29,20 +29,23 @@ type Props = {
   allowedStates: readonly string[]
   source: 't' | 'f' | 'n' | 'v' | null
   showFolio: boolean
+  pay: PayInfo
   /** `reserved` = el servidor respondió con un resultado (hubo o no números apartados). */
   onClose: (reserved: boolean) => void
 }
 
 type Outcome = { result: Result; next: ReserveNext }
+type Done = Outcome & { phone: string }
 
 const field = 'rounded-xl border-2 border-neutral-300 bg-white px-3 py-2 text-base text-neutral-900 disabled:bg-neutral-100'
 const label = 'flex flex-col gap-1 text-sm font-semibold uppercase'
 
 /**
  * Modal de apartado (diálogo nativo): teléfono con búsqueda de contacto, nombre, apellido, estado y
- * signo; envía a /api/reserve con una llave de idempotencia por apertura y muestra el resultado.
+ * signo; envía a /api/reserve con una llave de idempotencia por apertura y muestra el resultado. Si el
+ * siguiente paso es pagar, la misma ventana muestra las cuentas y el cargador con el teléfono del apartado.
  */
-export function ReserveModal({ raffle, selection, sign: initialSign, allowedStates, source, showFolio, onClose }: Props) {
+export function ReserveModal({ raffle, selection, sign: initialSign, allowedStates, source, showFolio, pay, onClose }: Props) {
   const router = useRouter()
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -58,7 +61,7 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
   const [contact, setContact] = useState<{ phone: string; data: ContactLookup } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [outcome, setOutcome] = useState<Done | null>(null)
 
   const inFlight = useRef(false)
   const lookupCtrl = useRef<AbortController | null>(null)
@@ -171,10 +174,7 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
   }
 
   const scheduleNext = (next: ReserveNext) => {
-    if (!next) return
-    if (next.kind === 'whatsapp' && isWhatsAppUrl(next.url)) {
-      autoTimer.current = setTimeout(() => window.location.assign(next.url), AUTO_NEXT_MS)
-    } else if (next.kind === 'redirect' && isInternalPath(next.url)) {
+    if (next?.kind === 'redirect' && isInternalPath(next.url)) {
       autoTimer.current = setTimeout(() => router.push(next.url), AUTO_NEXT_MS)
     }
   }
@@ -214,7 +214,7 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
         return
       }
       reserved.current = true
-      setOutcome({ result: body.result, next: body.next ?? null })
+      setOutcome({ result: body.result, next: body.next ?? null, phone: normalized })
       scheduleNext(body.next ?? null)
     } catch {
       setError(MESSAGES.internal)
@@ -252,6 +252,9 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
           <ReserveResult
             result={outcome.result}
             next={outcome.next}
+            raffle={raffle}
+            pay={pay}
+            phone={outcome.phone}
             digits={raffle.digits}
             isFree={raffle.is_free}
             showFolio={showFolio}

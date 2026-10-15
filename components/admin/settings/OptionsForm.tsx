@@ -25,7 +25,7 @@ const BOOL_GROUPS: readonly { title: string; items: readonly { key: BoolKey; lab
   {
     title: 'Métodos de pago',
     items: [
-      { key: 'show_whatsapp_in_payments', label: 'Mostrar WhatsApp en métodos de pago', hint: 'Botón para enviar el comprobante por WhatsApp.' },
+      { key: 'show_whatsapp_in_payments', label: 'Mostrar WhatsApp en métodos de pago', hint: 'Botón "¿Dudas? Escríbenos por WhatsApp" en la página de pagos.' },
       { key: 'rotate_phones_in_payments', label: 'Rotar teléfonos en métodos de pago', hint: 'Cada visita muestra el WhatsApp de un vendedor distinto (rotación).' },
     ],
   },
@@ -41,12 +41,6 @@ const BOOL_GROUPS: readonly { title: string; items: readonly { key: BoolKey; lab
   },
 ]
 
-const AFTER_RESERVE = [
-  { value: 'whatsapp', label: 'WhatsApp', hint: 'Abre WhatsApp con el mensaje de apartado para el vendedor.' },
-  { value: 'thank_you', label: 'Página de gracias', hint: 'Muestra una página de confirmación con los boletos.' },
-  { value: 'ticket', label: 'Boleto', hint: 'Muestra el boleto digital apartado.' },
-] as const
-
 const PHONE_FORMATS = [
   { value: 'north', label: 'Norte', example: '(899) 757 0034' },
   { value: 'center', label: 'Centro', example: '(55) 12 34 56 78' },
@@ -54,6 +48,10 @@ const PHONE_FORMATS = [
 
 const NO_DATE = '__none__'
 
+/**
+ * Opciones del sitio. `after_reserve` ya no se edita (sin uso desde el pago por plataforma) pero viaja en
+ * el objeto completo con su valor guardado para no perderlo.
+ */
 export function OptionsForm({ initial }: { initial: TenantSettings }) {
   const [form, setForm] = useState<TenantSettings>(initial)
   const { pending, formError, serverErrors, save, clearServerError } = useSectionSave(saveOptions)
@@ -92,17 +90,6 @@ export function OptionsForm({ initial }: { initial: TenantSettings }) {
           {serverErrors.settings}
         </p>
       ) : null}
-
-      <Section title="Después de apartar" description="Qué ve la persona al terminar de apartar boletos.">
-        <RadioGroup
-          name="after_reserve"
-          legend="Después de apartar"
-          hideLegend
-          value={form.after_reserve}
-          options={AFTER_RESERVE.map((o) => ({ value: o.value, label: o.label, hint: o.hint }))}
-          onChange={(v) => set('after_reserve', v as TenantSettings['after_reserve'])}
-        />
-      </Section>
 
       <Section title="Mensajes y boletos">
         <div className="grid gap-4 md:grid-cols-2">

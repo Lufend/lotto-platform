@@ -169,6 +169,22 @@ async function getRotationSellersImpl(tenantId: string, raffleId: string | null)
   return ((data ?? []) as Row[]).sort(byOrder).map(({ name, phone }) => ({ name, phone }))
 }
 
+/**
+ * Minutos de apartado de la rifa (plazo para pagar; null = sin vencimiento). No está en la vista pública:
+ * se lee con service role, filtrado por tenant.
+ */
+async function getReservationMinutesImpl(tenantId: string, raffleId: string): Promise<number | null> {
+  const { data, error } = await createServiceClient()
+    .from('raffles')
+    .select('reservation_minutes')
+    .eq('id', raffleId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+  if (error) fail('la rifa', error.message)
+  const v = (data as { reservation_minutes: number | null } | null)?.reservation_minutes
+  return typeof v === 'number' ? v : null
+}
+
 export type RaffleOpenness = Pick<PublicRaffle, 'is_active' | 'date_mode' | 'draw_date'>
 
 /** Rifa cerrada: inactiva, o con fecha de sorteo ya pasada cuando se cierra por fecha. */
@@ -194,3 +210,4 @@ export const getPricePackages = cache(getPricePackagesImpl)
 export const getCovers = cache(getCoversImpl)
 export const getPaymentAccounts = cache(getPaymentAccountsImpl)
 export const getRotationSellers = cache(getRotationSellersImpl)
+export const getReservationMinutes = cache(getReservationMinutesImpl)

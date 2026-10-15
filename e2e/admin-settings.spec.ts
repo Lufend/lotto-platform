@@ -17,12 +17,12 @@ test.describe.configure({ mode: 'serial' })
 test.use({ storageState: storageStatePath('admin') })
 
 let tenantId = ''
-let original: { brand_color: string | null; invert_color: boolean; settings: unknown; templates: unknown }
+let original: { brand_color: string | null; invert_color: boolean; settings: unknown }
 
 test.beforeAll(async () => {
-  const [t] = await sql`select id, brand_color, invert_color, settings, templates from tenants where slug = 'demo'`
+  const [t] = await sql`select id, brand_color, invert_color, settings from tenants where slug = 'demo'`
   tenantId = t.id
-  original = { brand_color: t.brand_color, invert_color: t.invert_color, settings: t.settings, templates: t.templates }
+  original = { brand_color: t.brand_color, invert_color: t.invert_color, settings: t.settings }
 })
 test.afterAll(async () => {
   await sql.end()
@@ -123,68 +123,13 @@ test('marca: color con vista previa y advertencia de contraste; el sitio públic
   }
 })
 
-test('mensajes: palabras clave, vista previa en vivo, guardar y restablecer', async ({ page }) => {
-  try {
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await page.goto('/admin/configuracion/mensajes')
-    const tpl = page.locator('#reservation')
-    const preview = page.getByRole('region', { name: 'Vista previa: Mensaje de apartado' })
-    await expect(tpl).toBeVisible()
-
-    const text = 'Hola COMPLETENAME, apartaste en RAFFLE:ENTERRESERVEDENTERPaga aquí: '
-    // Reintenta si el llenado ocurrió antes de la hidratación (React restaura el valor controlado).
-    await expect(async () => {
-      await tpl.fill(text)
-      await expect(tpl).toHaveValue(text, { timeout: 1000 })
-      await expect(preview).toContainText('Hola Juan Pérez López, apartaste en', { timeout: 1000 })
-    }).toPass({ timeout: 15_000 })
-    await expect(preview).toContainText('2 BOLETOS APARTADOS')
-    await expect(preview).toContainText('reemplazado por')
-    // El chip inserta la palabra clave en el cursor (al final).
-    await tpl.focus()
-    await page.keyboard.press('ControlOrMeta+End')
-    await page.getByRole('button', { name: /^Insertar PAYMENTS/ }).click()
-    await expect(tpl).toHaveValue('Hola COMPLETENAME, apartaste en RAFFLE:ENTERRESERVEDENTERPaga aquí: PAYMENTS')
-    await expect(preview).toContainText(/Paga aquí: https?:\/\/[^\s]+\/pagos/)
-    await expect(page.locator('#reservation-count')).toHaveText('76 / 2,000')
-    await expect(page.getByRole('region', { name: 'Vista previa: Mensaje de pago confirmado' })).toContainText('Confirmamos tu pago')
-    if (SHOTS) await page.screenshot({ path: path.join(SHOTS_DIR, 'task-10-mensajes.png'), fullPage: false })
-
-    await save(page)
-    const [row] = await sql`select templates from tenants where id = ${tenantId}`
-    expect(row.templates.reservation).toBe('Hola COMPLETENAME, apartaste en RAFFLE:ENTERRESERVEDENTERPaga aquí: PAYMENTS')
-    // La de pago confirmado quedó en la predeterminada: no se guarda.
-    expect(row.templates.payment_confirmed).toBeUndefined()
-
-    await page.getByRole('button', { name: 'Restablecer a la plantilla predeterminada' }).first().click()
-    await expect(preview).toContainText('Hola, aparté boletos de')
-    await save(page)
-    const [after] = await sql`select templates from tenants where id = ${tenantId}`
-    expect(after.templates.reservation).toBeUndefined()
-  } finally {
-    const [cur] = await sql`select templates from tenants where id = ${tenantId}`
-    if (JSON.stringify(cur.templates) !== JSON.stringify(original.templates)) {
-      const orig = original.templates as Record<string, string>
-      await restore(
-        page,
-        '/admin/configuracion/mensajes',
-        async () => {
-          await page.goto('/admin/configuracion/mensajes')
-          const buttons = page.getByRole('button', { name: 'Restablecer a la plantilla predeterminada' })
-          await buttons.nth(0).click()
-          await buttons.nth(1).click()
-          if (orig.reservation) await page.locator('#reservation').fill(orig.reservation)
-          if (orig.payment_confirmed) await page.locator('#payment_confirmed').fill(orig.payment_confirmed)
-          await save(page)
-          const [after] = await sql`select templates from tenants where id = ${tenantId}`
-          expect(after.templates).toEqual(original.templates)
-        },
-        async () => {
-          await sql`update tenants set templates = ${sql.json(original.templates as never)} where id = ${tenantId}`
-        },
-      )
-    }
-  }
+test('sin sección Mensajes: no hay pestaña y la ruta ya no existe', async ({ page }) => {
+  await page.goto('/admin/configuracion')
+  const nav = page.getByRole('navigation', { name: 'Secciones de configuración' })
+  await expect(nav.getByRole('link', { name: 'Opciones' })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Mensajes' })).toHaveCount(0)
+  const res = await page.goto('/admin/configuracion/mensajes')
+  expect(res?.status()).toBe(404)
 })
 
 test('opciones: desactivar la insignia de verificado la quita del sitio; se restaura', async ({ page }) => {
@@ -200,10 +145,15 @@ test('opciones: desactivar la insignia de verificado la quita del sitio; se rest
     await expect(page.getByLabel('Fecha de apartado en el mensaje')).toBeVisible()
     await expect(page.getByText('Norte: (899) 757 0034')).toBeVisible()
     await expect(page.getByText('Centro: (55) 12 34 56 78')).toBeVisible()
+    // after_reserve ya no se edita (sin WhatsApp de apartado), pero se conserva al guardar.
+    await expect(page.getByText('Después de apartar')).toHaveCount(0)
+    await expect(page.locator('input[name="after_reserve"]')).toHaveCount(0)
+    const [before] = await sql`select settings->'after_reserve' as v from tenants where id = ${tenantId}`
     await badge.uncheck()
     await save(page)
-    const [row] = await sql`select settings from tenants where id = ${tenantId}`
+    const [row] = await sql`select settings, settings->'after_reserve' as v from tenants where id = ${tenantId}`
     expect(row.settings.show_verified_badge).toBe(false)
+    expect(row.v).toEqual(before.v ?? 'whatsapp')
 
     await page.goto('/')
     await expect(page.getByRole('img', { name: 'Cuenta verificada' })).toHaveCount(0)

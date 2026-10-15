@@ -130,6 +130,7 @@ test('verificador: buscar por teléfono, subir comprobante → EN REVISIÓN; bol
   expect(sentSize).toBeLessThan(size) // se comprimió en el navegador
   await expect(page.getByText('Comprobante recibido, lo revisaremos pronto.')).toBeVisible({ timeout: 30_000 })
   await expect(card.getByText('EN REVISIÓN')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Tu comprobante está en revisión.' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Subir comprobante de pago' })).toHaveCount(0)
 
   await card.getByRole('link', { name: 'VER BOLETO' }).click()
