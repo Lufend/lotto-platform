@@ -17,4 +17,13 @@ describe('parseSettings', () => {
   test('rechaza valores inválidos', () => {
     expect(() => parseSettings({ after_reserve: 'email' })).toThrow()
   })
+  test('reservation_date_timezone inválida → null (no lanza)', () => {
+    expect(parseSettings({ reservation_date_timezone: 'Invalid/Zone' }).reservation_date_timezone).toBeNull()
+    expect(parseSettings({ reservation_date_timezone: 123 }).reservation_date_timezone).toBeNull()
+  })
+  test('reservation_date_timezone válida o Guadalajara se conserva', () => {
+    expect(parseSettings({ reservation_date_timezone: 'America/Monterrey' }).reservation_date_timezone).toBe('America/Monterrey')
+    expect(parseSettings({ reservation_date_timezone: 'America/Guadalajara' }).reservation_date_timezone).toBe('America/Guadalajara')
+    expect(parseSettings({ reservation_date_timezone: null }).reservation_date_timezone).toBeNull()
+  })
 })

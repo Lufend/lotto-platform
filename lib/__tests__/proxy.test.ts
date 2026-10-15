@@ -45,7 +45,7 @@ test('suspendido: rewrite con m=suspended y sin x-tenant-id', async () => {
   expect(forwarded(res, 'x-tenant-id')).toBeNull()
 })
 
-test('el matcher cubre rutas con punto y excluye solo estáticos', () => {
+test('el matcher cubre todo salvo estáticos de Next y favicon', () => {
   const m = (url: string) => unstable_doesMiddlewareMatch({ config, url })
   expect(m('/')).toBe(true)
   expect(m('/S245-lista')).toBe(true)
@@ -54,6 +54,10 @@ test('el matcher cubre rutas con punto y excluye solo estáticos', () => {
   expect(m('/_next/static/chunks/a.js')).toBe(false)
   expect(m('/_next/image')).toBe(false)
   expect(m('/favicon.ico')).toBe(false)
-  expect(m('/logo.png')).toBe(false)
-  expect(m('/fonts/poppins.woff2')).toBe(false)
+  expect(m('/_next/static/x.js')).toBe(false)
+  expect(m('/apple-touch-icon.png')).toBe(true)
+  expect(m('/logo.png')).toBe(true)
+  expect(m('/file.svg')).toBe(true)
+  expect(m('/fonts/poppins.woff2')).toBe(true)
+  expect(m('/favicon.ico.php')).toBe(true)
 })

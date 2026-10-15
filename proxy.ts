@@ -30,10 +30,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Corre en todas las rutas (incluidas las que llevan punto, p. ej. `/boleto.v2`) para que
-  // ningún `x-tenant-id` enviado por el navegador llegue a la app. Solo se excluyen
-  // estáticos de Next y archivos de `public/` con extensiones de asset conocidas.
-  matcher: [
-    '/((?!_next/static|_next/image|favicon\\.ico$|.*\\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|map|woff2?|ttf)$).*)',
-  ],
+  // Corre en todo salvo los estáticos de Next y el favicon: así ninguna ruta (con punto,
+  // `/apple-touch-icon.png`, archivos de `public/`…) llega a la app sin `x-tenant-id` resuelto
+  // ni con uno enviado por el navegador. Los archivos de `public/` se sirven igual tras
+  // `NextResponse.next()` para hosts conocidos.
+  matcher: ['/((?!_next/static|_next/image|favicon\\.ico$).*)'],
 }

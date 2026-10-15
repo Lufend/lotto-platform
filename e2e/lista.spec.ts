@@ -1,0 +1,116 @@
+import { test, expect, type Page } from '@playwright/test'
+
+const grid = (page: Page) => page.getByRole('grid', { name: 'Boletos' })
+const bar = (page: Page) => page.getByRole('region', { name: 'Tu selección' })
+
+test.describe('lista D001', () => {
+  test('clic en un boleto libre → barra 1 BOLETO POR $59', async ({ page }) => {
+    await page.goto('/D001-lista')
+    await expect(page.getByRole('heading', { level: 1, name: /Rifa demo/i })).toBeVisible()
+    await expect(page.getByText('HAZ CLICK ABAJO EN TU NÚMERO DE LA SUERTE')).toBeVisible()
+    await expect(page.getByText('1 BOLETO POR $59').first()).toBeVisible() // tabla de precios
+    // '00001' si está libre; si no, el primer boleto libre visible.
+    let cell = grid(page).getByRole('button', { name: '00001', exact: true })
+    await expect(cell).toBeVisible()
+    if ((await cell.getAttribute('aria-disabled')) === 'true') {
+      cell = grid(page).locator('button:not([disabled])').first()
+    }
+    const label = (await cell.textContent())!.trim()
+    await cell.click()
+    await expect(cell).toHaveAttribute('aria-pressed', 'true')
+    await expect(bar(page).getByText('1 BOLETO POR $59')).toBeVisible()
+    await expect(bar(page).getByRole('button', { name: `Quitar ${label}` })).toBeVisible()
+    // segundo clic deselecciona y la barra desaparece
+    await cell.click()
+    await expect(cell).toHaveAttribute('aria-pressed', 'false')
+    await expect(bar(page)).toHaveCount(0)
+  })
+
+  test('buscador exacto 12345 → resultado seleccionable', async ({ page }) => {
+    await page.goto('/D001-lista')
+    await page.getByRole('textbox', { name: 'Buscar número' }).fill('12345')
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click()
+    const results = page.getByRole('list', { name: 'Resultados de búsqueda' })
+    const hit = results.getByRole('button', { name: '12345', exact: true })
+    await expect(hit).toBeVisible()
+    await hit.click()
+    await expect(hit).toHaveAttribute('aria-pressed', 'true')
+    await expect(bar(page).getByText('1 BOLETO POR $59')).toBeVisible()
+  })
+
+  test('buscador "Contiene" devuelve varios resultados', async ({ page }) => {
+    await page.goto('/D001-lista')
+    await page.getByRole('radio', { name: 'Contiene' }).check()
+    await page.getByRole('textbox', { name: 'Buscar número' }).fill('4321')
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click()
+    const results = page.getByRole('list', { name: 'Resultados de búsqueda' })
+    await expect(results.getByRole('button').nth(1)).toBeVisible()
+  })
+
+  test('maquinita 5 → 5 BOLETOS POR $295', async ({ page }) => {
+    await page.goto('/D001-lista')
+    await page.getByRole('button', { name: 'MAQUINITA DE LA SUERTE' }).click()
+    await page.getByRole('button', { name: '5', exact: true }).click()
+    await page.getByRole('button', { name: 'GIRAR' }).click()
+    await expect(bar(page).getByText('5 BOLETOS POR $295')).toBeVisible()
+    await expect(bar(page).getByRole('button', { name: /^Quitar / })).toHaveCount(5)
+  })
+
+  test('APARTAR abre el modal de apartado', async ({ page }) => {
+    await page.goto('/D001-lista')
+    await grid(page).locator('button:not([disabled])').first().click()
+    await bar(page).getByRole('button', { name: 'APARTAR' }).click()
+    await expect(page.getByRole('dialog', { name: 'Apartar boletos' }).getByLabel('Teléfono')).toBeFocused()
+  })
+
+  test('un número seleccionado que se ocupa se quita de la selección', async ({ page }) => {
+    await page.goto('/D001-lista')
+    const cell = grid(page).getByRole('button', { name: '00003', exact: true })
+    await expect(cell).toBeEnabled()
+    await cell.click()
+    await expect(bar(page).getByText('1 BOLETO POR $59')).toBeVisible()
+    // El servidor ahora responde con el 00003 ocupado (bit 2, start_from 1).
+    await page.route('**/api/raffles/*/bitmap*', async (route) => {
+      const res = await route.fetch()
+      const body = await res.json()
+      const bytes = Uint8Array.from(atob(body.bitmap), (c) => c.charCodeAt(0))
+      bytes[0] |= 1 << 2
+      body.bitmap = btoa(String.fromCharCode(...bytes))
+      await route.fulfill({ response: res, json: body })
+    })
+    // volver a la pestaña dispara una recarga del mapa de ocupados
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByText('Algunos números ya no están disponibles')).toBeVisible()
+    await expect(cell).toHaveAttribute('aria-disabled', 'true')
+    await expect(bar(page)).toHaveCount(0)
+  })
+})
+
+test.describe('lista D100K', () => {
+  test('ocupados: 000005 tiene aria-disabled', async ({ page }) => {
+    await page.goto('/D100K-lista')
+    const cell = grid(page).getByRole('button', { name: '000005', exact: true })
+    await expect(cell).toHaveAttribute('aria-disabled', 'true')
+    await expect(cell).toBeDisabled()
+    await expect(grid(page).getByRole('button', { name: '000001', exact: true })).toBeEnabled()
+  })
+
+  test('rendimiento: primer boleto visible < 2000 ms con CPU ×4', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CDP solo en Chromium')
+    // Calentar (compilación en dev / caches del servidor) antes de medir.
+    await page.goto('/D100K-lista')
+    await expect(grid(page).getByRole('button', { name: '000001', exact: true })).toBeVisible()
+    await page.goto('about:blank')
+
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    const t0 = Date.now()
+    await page.goto('/D100K-lista', { waitUntil: 'commit' })
+    await expect(grid(page).getByRole('button', { name: '000001', exact: true })).toBeVisible({ timeout: 15_000 })
+    const ms = Date.now() - t0
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+    console.log(`[perf] D100K primer boleto visible: ${ms} ms (CPU ×4, ${process.env.E2E_PROD ? 'next start' : 'next dev'})`)
+    test.info().annotations.push({ type: 'perf', description: `${ms} ms` })
+    expect(ms).toBeLessThan(2000)
+  })
+})

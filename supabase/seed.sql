@@ -55,4 +55,48 @@ from t cross join (values
   ('transfer', 'Banorte', null, 'Demo Rifas', '072000000000000001', 'Envía tu comprobante por WhatsApp', 2)
 ) as a(type, bank, number, holder_name, clabe, note, sort_order);
 
+-- Rifa grande D100K (100 000 boletos, 6 dígitos, muestra ocupados) con 20 000 boletos pagados
+-- (números n*5, n = 1..20000) de un solo contacto. Inserción por conjuntos.
+insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from,
+                     draw_date, date_mode, is_active, is_ready_for_sale, opportunity_type,
+                     reservation_minutes, currency, show_taken)
+select id, 'D100K', 'D100K', 'Rifa demo 100K', 100000, 6, 1,
+       now() + interval '30 days', 'DATE', true, true, 'direct', 720, 'MXN', true
+from tenants where slug = 'demo';
+
+insert into raffle_price_packages (tenant_id, raffle_id, qty, total)
+select r.tenant_id, r.id, pk.qty, pk.total
+from raffles r
+join tenants t on t.id = r.tenant_id and t.slug = 'demo'
+cross join (values
+  (1, 59), (2, 118), (3, 177), (4, 236), (5, 295), (6, 354), (7, 413), (8, 472), (9, 531),
+  (10, 590), (15, 885), (20, 1180), (25, 1475), (30, 1770), (40, 2360), (50, 2950), (100, 5900)
+) as pk(qty, total)
+where r.code = 'D100K';
+
+insert into raffle_sellers (tenant_id, raffle_id, seller_id)
+select r.tenant_id, r.id, s.id
+from raffles r
+join tenants t on t.id = r.tenant_id and t.slug = 'demo'
+join sellers s on s.tenant_id = t.id
+where r.code = 'D100K';
+
+with t as (select id from tenants where slug = 'demo'),
+c as (
+  insert into contacts (tenant_id, phone, name, last_name, state)
+  select id, '8990009999', 'Comprador', 'Demo', 'Tamaulipas' from t
+  returning id, tenant_id
+),
+r as (
+  select r.id, r.tenant_id from raffles r join t on t.id = r.tenant_id where r.code = 'D100K'
+),
+res as (
+  insert into reservations (tenant_id, raffle_id, contact_id, idempotency_key, total)
+  select r.tenant_id, r.id, c.id, gen_random_uuid(), 0 from r cross join c
+  returning id, tenant_id, raffle_id, contact_id
+)
+insert into tickets (raffle_id, sign, number, tenant_id, reservation_id, contact_id, status, paid_at)
+select res.raffle_id, 0, n * 5, res.tenant_id, res.id, res.contact_id, 'paid', now()
+from res cross join generate_series(1, 20000) as n;
+
 commit;

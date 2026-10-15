@@ -1,5 +1,6 @@
 import { cache } from 'react'
 import { headers } from 'next/headers'
+import { notFound } from 'next/navigation'
 import { cacheLife, cacheTag } from 'next/cache'
 
 /** Header de request que el proxy inyecta con el id del cliente resuelto. */
@@ -18,6 +19,15 @@ export type PublicTenant = {
   logo_url: string | null
   brand_color: string | null
   invert_color: boolean
+  phone_country_code: string
+  primary_phone: string | null
+  facebook_id: string | null
+  instagram_id: string | null
+  whatsapp_channel_url: string | null
+  payment_warning_text: string | null
+  privacy_notice_html: string | null
+  faq: { q: string; a: string }[]
+  allowed_states: string[]
 }
 
 /** Minúsculas, sin puerto, sin `www.` inicial y sin punto final. */
@@ -72,7 +82,9 @@ export async function loadPublicTenant(id: string): Promise<PublicTenant> {
   const { createPublicClient } = await import('@/lib/supabase/server')
   const { data, error } = await createPublicClient()
     .from('public_tenant')
-    .select('id, slug, name, logo_url, brand_color, invert_color')
+    .select(
+      'id, slug, name, logo_url, brand_color, invert_color, phone_country_code, primary_phone, facebook_id, instagram_id, whatsapp_channel_url, payment_warning_text, privacy_notice_html, faq, allowed_states',
+    )
     .eq('id', id)
     .maybeSingle()
   if (error) throw new Error(`No se pudo cargar el cliente: ${error.message}`)
@@ -82,10 +94,11 @@ export async function loadPublicTenant(id: string): Promise<PublicTenant> {
 
 /**
  * Cliente de la request actual: lee `x-tenant-id` (puesto por el proxy) fuera del ámbito
- * cacheado y delega en `loadPublicTenant`. Memoizado por request con `React.cache`.
+ * cacheado y delega en `loadPublicTenant` (sin header → `notFound()`). Memoizado por request con `React.cache`.
  */
 export const getTenant = cache(async (): Promise<PublicTenant> => {
   const id = (await headers()).get(TENANT_HEADER)
-  if (!id) throw new Error('Request sin x-tenant-id: la ruta pública requiere el proxy de clientes')
+  // Sin header (no debería pasar: el proxy corre en todo salvo estáticos) → 404, no un 500.
+  if (!id) notFound()
   return loadPublicTenant(id)
 })
