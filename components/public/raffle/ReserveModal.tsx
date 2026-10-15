@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { MESSAGES } from '@/lib/domain/messages'
 import { formatNumber } from '@/lib/domain/opportunities'
 import { normalizePhone } from '@/lib/domain/phone'
-import type { ReserveResult as Result } from '@/lib/domain/reservation-message'
+import type { ReserveResult as Result } from '@/lib/domain/reserve-ui'
 import {
   isInternalPath,
   newIdempotencyKey,

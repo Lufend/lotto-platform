@@ -216,7 +216,7 @@ test.describe('admin', () => {
     // Motivo obligatorio: el formulario no se envía sin él.
     await expect(dlg).toBeVisible()
     expect(await dlg.getByLabel('Motivo').evaluate((e: HTMLTextAreaElement) => e.validity.valueMissing)).toBe(true)
-    await dlg.getByLabel('Motivo').fill('El monto no coincide')
+    await dlg.getByLabel('Motivo').fill('El monto no coincide.')
     await dlg.getByRole('button', { name: 'Rechazar' }).click()
     await expect(dlg).toHaveCount(0)
     await expect(proofCard(page)).toHaveCount(0)
@@ -230,11 +230,24 @@ test.describe('admin', () => {
     await page.goto('/admin/comprobantes?estado=rejected')
     const rejected = proofCard(page)
     await expect(rejected).toHaveCount(1)
-    await expect(rejected.getByText('El monto no coincide')).toBeVisible()
+    await expect(rejected.getByText('El monto no coincide.')).toBeVisible()
     await expect(rejected.getByText(pad(n), { exact: true })).toBeVisible()
 
     const v = await verifierCard(page, n)
     await expect(v.getByText('NO PAGADO')).toBeVisible()
+
+    // Por teléfono: aviso rojo con el motivo (un punto final no se duplica) y cargador.
+    await page.getByLabel('Teléfono o número de boleto').fill(PHONE)
+    await page.getByRole('button', { name: 'BUSCAR' }).click()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText(
+      'Tu comprobante fue rechazado: El monto no coincide. Sube uno nuevo para confirmar tu participación.',
+    )
+    // Sin boletos apartados (p. ej. el admin los liberó): ni aviso de rechazo ni cargador.
+    await sql`delete from tickets where tenant_id = ${tenantId} and raffle_id = ${raffle.id} and sign = 0 and number = ${n}`
+    await page.getByRole('button', { name: 'BUSCAR' }).click()
+    await expect(page.getByText('No encontramos boletos con ese dato.', { exact: false })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Subir comprobante de pago' })).toHaveCount(0)
   })
   test('APROBAR paga solo los boletos que se vieron, no los de un comprobante más nuevo', async ({ page, request }) => {
     test.setTimeout(90_000)

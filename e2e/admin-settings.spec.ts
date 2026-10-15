@@ -142,11 +142,13 @@ test('opciones: desactivar la insignia de verificado la quita del sitio; se rest
     await expect(page.getByRole('link', { name: 'Opciones' })).toHaveAttribute('aria-current', 'page')
     const badge = page.getByLabel('Mostrar insignia de verificado')
     await expect(badge).toBeChecked()
-    await expect(page.getByLabel('Fecha de apartado en el mensaje')).toBeVisible()
+    await expect(page.getByLabel('Zona horaria para mostrar fechas')).toBeVisible()
+    await expect(page.getByLabel('Incluir boletos anteriores sin pagar')).toHaveCount(0)
+    await expect(page.getByLabel('Mostrar folio')).toBeVisible()
     await expect(page.getByText('Norte: (899) 757 0034')).toBeVisible()
     await expect(page.getByText('Centro: (55) 12 34 56 78')).toBeVisible()
     // after_reserve ya no se edita (sin WhatsApp de apartado), pero se conserva al guardar.
-    await expect(page.getByText('Después de apartar')).toHaveCount(0)
+    await expect(page.getByText('Después de apartar', { exact: true })).toHaveCount(0)
     await expect(page.locator('input[name="after_reserve"]')).toHaveCount(0)
     const [before] = await sql`select settings->'after_reserve' as v from tenants where id = ${tenantId}`
     await badge.uncheck()

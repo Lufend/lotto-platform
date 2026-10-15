@@ -133,9 +133,11 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
     submit(input)
   }
 
-  const proofNotice = query?.kind === 'phone' && !loading ? latestProofNotice(proofs) : null
-  const showUploader =
-    query?.kind === 'phone' && flags.proofUploadEnabled && !!items?.some((t) => t.status === 'reserved')
+  const hasReserved = !!items?.some((t) => t.status === 'reserved')
+  const latest = query?.kind === 'phone' && !loading ? latestProofNotice(proofs) : null
+  // El aviso de rechazo solo tiene sentido si quedan boletos apartados a los que subir un comprobante nuevo.
+  const proofNotice = latest?.kind === 'rejected' && !hasReserved ? null : latest
+  const showUploader = query?.kind === 'phone' && flags.proofUploadEnabled && hasReserved
 
   return (
     <div className="flex flex-col gap-4">

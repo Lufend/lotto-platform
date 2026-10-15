@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useId } from 'react'
 import { formatNumber } from '@/lib/domain/opportunities'
-import type { ReserveResult as Result } from '@/lib/domain/reservation-message'
+import type { ReserveResult as Result } from '@/lib/domain/reserve-ui'
 import { priceLine } from '@/lib/domain/selection'
 import { PayAndUpload, type PayInfo } from './PayAndUpload'
 

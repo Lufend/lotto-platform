@@ -1,5 +1,21 @@
 /** Ayudas puras del modal de apartado (cliente). */
 
+/** Resultado de `reserve_tickets` / `admin_manual_reserve`. */
+export type ReserveResult = {
+  /** null cuando la RPC no apartó nada (todo en `rejected`). */
+  reservation_id: string | null
+  folio: string | null
+  ok: number[]
+  replaced: { original: number; replacement: number }[]
+  rejected: number[]
+  extra_numbers: Record<string, number[]>
+  total: number
+  currency: string
+  seller_phone: string
+  previous_unpaid: { number: number }[]
+}
+
+
 export type ContactLookup = {
   exists: boolean
   name: string | null
@@ -43,11 +59,14 @@ export type ProofSummary = { status: 'pending' | 'approved' | 'rejected'; reject
 
 export type ProofNotice = { kind: 'rejected'; reason: string } | { kind: 'pending' } | null
 
-/** Aviso del verificador según el comprobante más reciente: rechazado (con motivo) o en revisión. */
+/**
+ * Aviso del verificador según el comprobante más reciente: rechazado (motivo sin espacios ni un punto final,
+ * porque el aviso agrega ". Sube uno nuevo…") o en revisión.
+ */
 export function latestProofNotice(proofs: readonly ProofSummary[] | null | undefined): ProofNotice {
   let latest: ProofSummary | null = null
   for (const p of proofs ?? []) if (!latest || Date.parse(p.created_at) > Date.parse(latest.created_at)) latest = p
-  if (latest?.status === 'rejected') return { kind: 'rejected', reason: latest.reject_reason ?? '' }
+  if (latest?.status === 'rejected') return { kind: 'rejected', reason: (latest.reject_reason ?? '').trim().replace(/\.$/, '') }
   if (latest?.status === 'pending') return { kind: 'pending' }
   return null
 }

@@ -89,8 +89,8 @@ test.describe('admin', () => {
     await expect(dlg.getByText('Rechazados por ocupados (0)')).toBeVisible()
     await expect(dlg.getByText('Los números ocupados se rechazan; no se reemplazan.')).toBeVisible()
     await expect(dlg.getByText(`${pad(nums[0])}, ${pad(nums[1])}, ${pad(nums[2])}`)).toBeVisible()
-    const wa = dlg.getByRole('link', { name: /WhatsApp/ })
-    await expect(wa).toHaveAttribute('href', new RegExp(`^https://api\\.whatsapp\\.com/send\\?phone=\\d*${PHONE}&text=.+`))
+    // Sin mensajes de WhatsApp: el resultado no ofrece enlace.
+    await expect(dlg.getByRole('link', { name: /WhatsApp/i })).toHaveCount(0)
     await dlg.getByRole('button', { name: 'Listo' }).click()
 
     // Aparecen en la tabla (búsqueda por teléfono, en la URL).

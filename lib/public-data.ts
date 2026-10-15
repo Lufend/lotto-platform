@@ -50,7 +50,6 @@ export type PaymentAccount = {
 
 export type TenantConfig = {
   settings: TenantSettings
-  templates: { reservation?: string; payment_confirmed?: string; reminder?: string }
 }
 
 const RAFFLE_COLUMNS =
@@ -60,20 +59,15 @@ function fail(what: string, message: string): never {
   throw new Error(`No se pudo cargar ${what}: ${message}`)
 }
 
-/** Settings (con defaults) y plantillas del cliente. Usa service role: `tenants` no es público. */
+/** Settings (con defaults) del cliente. Usa service role: `tenants` no es público. */
 async function getTenantConfigImpl(tenantId: string): Promise<TenantConfig> {
   const { data, error } = await createServiceClient()
     .from('tenants')
-    .select('settings, templates')
+    .select('settings')
     .eq('id', tenantId)
     .maybeSingle()
   if (error) fail('la configuración', error.message)
-  const tpl = (data?.templates ?? {}) as Record<string, unknown>
-  const templates: TenantConfig['templates'] = {}
-  for (const k of ['reservation', 'payment_confirmed', 'reminder'] as const) {
-    if (typeof tpl[k] === 'string') templates[k] = tpl[k]
-  }
-  return { settings: parseSettings(data?.settings), templates }
+  return { settings: parseSettings(data?.settings) }
 }
 
 /** Rifas visibles del cliente, la de sorteo más reciente primero (sin fecha al final). */

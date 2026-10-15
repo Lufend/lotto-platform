@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState, useTransition } from 'react'
-import { Loader2, MessageCircle } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -10,7 +10,7 @@ import { parseNumberList } from '@/lib/admin/number-list'
 import { MESSAGES } from '@/lib/domain/messages'
 import { formatNumber } from '@/lib/domain/opportunities'
 import { SIGNS } from '@/lib/domain/signs'
-import type { ReserveResult } from '@/lib/domain/reservation-message'
+import type { ReserveResult } from '@/lib/domain/reserve-ui'
 import { ContactFields, emptyContact } from './ContactFields'
 import { FormError, FormField, SELECT_CLASS, type RaffleInfo } from './shared'
 
@@ -34,7 +34,7 @@ export function ManualReserveDialog({
   const [sign, setSign] = useState('')
   const [contact, setContact] = useState(emptyContact)
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<{ result: ReserveResult; waUrl: string | null } | null>(null)
+  const [done, setDone] = useState<{ result: ReserveResult } | null>(null)
 
   const parsed = useMemo(() => parseNumberList(text, raffle), [text, raffle])
   const overMax = parsed.numbers.length > raffle.max_per_reservation
@@ -66,7 +66,7 @@ export function ManualReserveDialog({
           idempotencyKey: crypto.randomUUID(),
         })
         if (!res.ok) setError(res.error)
-        else setDone({ result: res.result, waUrl: res.waUrl })
+        else setDone({ result: res.result })
       } catch {
         setError(MESSAGES.internal)
       }
@@ -92,7 +92,7 @@ export function ManualReserveDialog({
         </DialogHeader>
 
         {done ? (
-          <ResultView result={done.result} waUrl={done.waUrl} digits={raffle.digits} onAgain={again} onClose={onClose} />
+          <ResultView result={done.result} digits={raffle.digits} onAgain={again} onClose={onClose} />
         ) : (
           <form onSubmit={submit} className="grid gap-4">
             <FormField
@@ -147,13 +147,11 @@ export function ManualReserveDialog({
 
 function ResultView({
   result,
-  waUrl,
   digits,
   onAgain,
   onClose,
 }: {
   result: ReserveResult
-  waUrl: string | null
   digits: number
   onAgain: () => void
   onClose: () => void
@@ -175,13 +173,6 @@ function ResultView({
         </div>
       </dl>
       <div className="flex flex-wrap justify-end gap-2 pt-2">
-        {waUrl ? (
-          <Button asChild variant="outline" className="h-9">
-            <a href={waUrl} target="_blank" rel="noopener noreferrer">
-              <MessageCircle aria-hidden /> Enviar por WhatsApp al cliente
-            </a>
-          </Button>
-        ) : null}
         <Button type="button" variant="outline" className="h-9" onClick={onAgain}>
           Apartar otros
         </Button>

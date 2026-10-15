@@ -74,5 +74,8 @@ describe('latestProofNotice', () => {
     ).toEqual({ kind: 'pending' })
     expect(latestProofNotice([{ status: 'approved', reject_reason: null, created_at: at(1) }])).toBeNull()
     expect(latestProofNotice([{ status: 'rejected', reject_reason: null, created_at: at(1) }])).toEqual({ kind: 'rejected', reason: '' })
+    // Un solo punto final se quita (el aviso agrega ". Sube uno nuevo…").
+    expect(latestProofNotice([{ status: 'rejected', reject_reason: ' No se lee. ', created_at: at(1) }])).toEqual({ kind: 'rejected', reason: 'No se lee' })
+    expect(latestProofNotice([{ status: 'rejected', reject_reason: 'Espera...', created_at: at(1) }])).toEqual({ kind: 'rejected', reason: 'Espera..' })
   })
 })

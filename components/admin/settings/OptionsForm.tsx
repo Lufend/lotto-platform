@@ -33,8 +33,7 @@ const BOOL_GROUPS: readonly { title: string; items: readonly { key: BoolKey; lab
     title: 'Apartado',
     items: [
       { key: 'replace_taken_numbers', label: 'Reemplazar números ocupados', hint: 'Si alguien más apartó un número al mismo tiempo, se asigna otro al azar en lugar de rechazarlo.' },
-      { key: 'show_folio', label: 'Mostrar folio en el mensaje', hint: 'Agrega el folio del apartado al mensaje de WhatsApp.' },
-      { key: 'include_previous_unpaid', label: 'Incluir boletos anteriores sin pagar', hint: 'El mensaje lista también los boletos apartados antes y aún no pagados.' },
+      { key: 'show_folio', label: 'Mostrar folio', hint: 'Muestra el folio al cliente después de apartar' },
       { key: 'hide_reservation_date_on_ticket', label: 'Ocultar fecha de apartado en el boleto', hint: 'El boleto digital no muestra cuándo se apartó.' },
       { key: 'source_aliases_enabled', label: 'Alias de origen', hint: 'Acepta enlaces como St245-lista (t, f, n, v) para saber de dónde llegan los apartados.' },
     ],
@@ -49,8 +48,8 @@ const PHONE_FORMATS = [
 const NO_DATE = '__none__'
 
 /**
- * Opciones del sitio. `after_reserve` ya no se edita (sin uso desde el pago por plataforma) pero viaja en
- * el objeto completo con su valor guardado para no perderlo.
+ * Opciones del sitio. `after_reserve` e `include_previous_unpaid` ya no se editan (solo afectaban los mensajes
+ * de WhatsApp, retirados) pero viajan en el objeto completo con su valor guardado para no perderlos.
  */
 export function OptionsForm({ initial }: { initial: TenantSettings }) {
   const [form, setForm] = useState<TenantSettings>(initial)
@@ -71,7 +70,7 @@ export function OptionsForm({ initial }: { initial: TenantSettings }) {
   // Una zona guardada válida pero fuera de la lista se sigue ofreciendo para no perderla.
   const tz = form.reservation_date_timezone
   const zoneOptions = [
-    { value: NO_DATE, label: 'No mostrar fecha' },
+    { value: NO_DATE, label: 'Predeterminada (Centro, CDMX)' },
     ...TIME_ZONE_OPTIONS,
     ...(tz && !TIME_ZONE_OPTIONS.some((o) => o.value === tz) ? [{ value: tz, label: tz }] : []),
   ]
@@ -91,7 +90,7 @@ export function OptionsForm({ initial }: { initial: TenantSettings }) {
         </p>
       ) : null}
 
-      <Section title="Mensajes y boletos">
+      <Section title="Teléfonos, fechas y boletos">
         <div className="grid gap-4 md:grid-cols-2">
           <RadioGroup
             name="phone_format"
@@ -103,12 +102,12 @@ export function OptionsForm({ initial }: { initial: TenantSettings }) {
           <div className="space-y-4">
             <SelectField
               id="reservation_date_timezone"
-              label="Fecha de apartado en el mensaje"
+              label="Zona horaria para mostrar fechas"
               value={tz ?? NO_DATE}
               options={zoneOptions}
               onChange={(v) => set('reservation_date_timezone', v === NO_DATE ? null : v)}
               error={errors.reservation_date_timezone}
-              hint="Zona horaria con la que se escribe la fecha y hora del apartado."
+              hint="Con ella se muestran la fecha de apartado en el verificador y las fechas del panel."
             />
             <TextField
               id="unpaid_label"

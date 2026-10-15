@@ -350,13 +350,6 @@ function OptionsTab({ form, set, errors, touch, locked, sellers }: TabProps & { 
           onChange={(v) => set('is_free', v)}
           hint="Un boleto por apartado, sin pago."
         />
-        <CheckField
-          id="free_redirect_whatsapp"
-          label="Gratis: redirigir a WhatsApp"
-          checked={form.free_redirect_whatsapp}
-          onChange={(v) => set('free_redirect_whatsapp', v)}
-          hint="Tras apartar gratis, abre WhatsApp con el vendedor."
-        />
       </div>
 
       <fieldset className="space-y-2">

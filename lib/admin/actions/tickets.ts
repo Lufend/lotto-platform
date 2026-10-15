@@ -1,7 +1,6 @@
 'use server'
 
 import { randomUUID } from 'node:crypto'
-import { headers } from 'next/headers'
 import { refresh } from 'next/cache'
 import { z } from 'zod'
 import { requireMember, type MemberContext, type Role } from '@/lib/admin/session'
@@ -10,9 +9,8 @@ import { MESSAGES, logApiError, rpcErrorCode, type RpcErrorCode } from '@/lib/ap
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
 import { getTicketsRaffle, type TicketsRaffle } from '@/lib/admin/tickets'
 import { normalizePhone } from '@/lib/domain/phone'
-import type { ReserveResult } from '@/lib/domain/reservation-message'
+import type { ReserveResult } from '@/lib/domain/reserve-ui'
 import { MAX_MANUAL_NUMBERS } from '@/lib/admin/number-list'
-import { loadReservationMessageContext, reservationWhatsAppUrl, siteOrigin } from '@/lib/reservation-whatsapp'
 import { IMPORT_CHUNK, type TicketKey } from '@/lib/admin/ticket-list'
 
 /**
@@ -151,7 +149,7 @@ export type ManualReserveInput = {
 }
 
 export type ManualReserveResult =
-  | { ok: true; result: ReserveResult; waUrl: string | null }
+  | { ok: true; result: ReserveResult }
   | { ok: false; error: string }
 
 const manualSchema = z.object({
@@ -207,25 +205,7 @@ export async function manualReserve(input: ManualReserveInput): Promise<ManualRe
   const result = data as ReserveResult
   changed(member.tenantId)
 
-  let waUrl: string | null = null
-  if (result.folio) {
-    try {
-      const h = await headers()
-      const msgCtx = await loadReservationMessageContext(member.tenantId, raffle.id)
-      waUrl = reservationWhatsAppUrl(msgCtx, {
-        raffle,
-        result,
-        fullName: `${payload.name} ${payload.last_name}`.trim(),
-        phone,
-        sign: payload.sign,
-        paymentsUrl: `${siteOrigin(h, 'localhost')}/pagos`,
-        to: phone,
-      })
-    } catch (err) {
-      logApiError('admin_manual_reserve_message', err)
-    }
-  }
-  return { ok: true, result, waUrl }
+  return { ok: true, result }
 }
 
 // Importación -----------------------------------------------------------------------------------
