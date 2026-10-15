@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
-import { utcToZonedLocal, zonedLocalToUtcIso, zoneLabel } from '../dates'
+import { isSupportedTimeZone, utcToZonedLocal, zonedLocalToUtcIso, zoneLabel } from '../dates'
 
 test('zonedLocalToUtcIso: CDMX (UTC-6, sin horario de verano)', () => {
   expect(zonedLocalToUtcIso('2026-12-24T20:00', 'America/Mexico_City')).toBe('2026-12-25T02:00:00.000Z')
   expect(zonedLocalToUtcIso('2026-07-01T09:30', 'America/Mexico_City')).toBe('2026-07-01T15:30:00.000Z')
 })
 
-test('zonedLocalToUtcIso: zona con horario de verano (Tijuana) y alias Guadalajara', () => {
+test('zonedLocalToUtcIso: zona con horario de verano (Tijuana); Guadalajara (inválida) cae a CDMX', () => {
   expect(zonedLocalToUtcIso('2026-07-01T12:00', 'America/Tijuana')).toBe('2026-07-01T19:00:00.000Z')
   expect(zonedLocalToUtcIso('2026-01-15T12:00', 'America/Tijuana')).toBe('2026-01-15T20:00:00.000Z')
   expect(zonedLocalToUtcIso('2026-01-15T12:00', 'America/Guadalajara')).toBe('2026-01-15T18:00:00.000Z')
@@ -33,5 +33,17 @@ test('utcToZonedLocal: ida y vuelta', () => {
 
 test('zoneLabel', () => {
   expect(zoneLabel('America/Mexico_City')).toBe('hora CDMX')
-  expect(zoneLabel('America/Tijuana')).toBe('America/Tijuana')
+  expect(zoneLabel('America/Tijuana')).toBe('hora Baja California')
+  expect(zoneLabel('Europe/Madrid')).toBe('Europe/Madrid')
+  expect(zoneLabel('America/Guadalajara')).toBe('America/Mexico_City')
+})
+
+test('Object.hasOwn: claves del prototipo no son zonas ni etiquetas', () => {
+  for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    expect(isSupportedTimeZone(k)).toBe(false)
+    expect(zoneLabel(k)).toBe('America/Mexico_City')
+    expect(zonedLocalToUtcIso('2026-01-15T12:00', k)).toBe('2026-01-15T18:00:00.000Z')
+  }
+  expect(isSupportedTimeZone('America/Guadalajara')).toBe(false)
+  expect(isSupportedTimeZone('')).toBe(false)
 })

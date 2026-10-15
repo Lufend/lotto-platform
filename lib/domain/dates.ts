@@ -3,22 +3,23 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 export const DEFAULT_TIME_ZONE = 'America/Mexico_City'
 
 const ZONE_LABELS: Record<string, string> = {
-  'America/Chihuahua': 'hora Chihuahua',
   'America/Mexico_City': 'hora CDMX',
+  'America/Monterrey': 'hora Nuevo León',
+  'America/Chihuahua': 'hora Chihuahua',
   'America/Hermosillo': 'hora Sonora',
   'America/Mazatlan': 'hora Sinaloa',
-  'America/Monterrey': 'hora Nuevo León',
-  'America/Guadalajara': 'hora Jalisco',
+  'America/Tijuana': 'hora Baja California',
+  'America/Cancun': 'hora Quintana Roo',
 }
 
-/** Alias que no son zonas IANA válidas: se calcula con la zona real y se conserva la etiqueta. */
-const ZONE_ALIASES: Record<string, string> = {
-  'America/Guadalajara': DEFAULT_TIME_ZONE,
+/** Etiqueta "hora …" de una zona conocida; `Object.hasOwn` evita claves del prototipo ('constructor'). */
+function knownLabel(timeZone: string): string | undefined {
+  return Object.hasOwn(ZONE_LABELS, timeZone) ? ZONE_LABELS[timeZone] : undefined
 }
 
-/** true si `Intl.DateTimeFormat` acepta la zona (o es un alias conocido como Guadalajara). */
+/** true si `Intl.DateTimeFormat` acepta la zona. */
 export function isSupportedTimeZone(timeZone: string): boolean {
-  if (timeZone in ZONE_ALIASES) return true
+  if (typeof timeZone !== 'string' || timeZone === '') return false
   try {
     new Intl.DateTimeFormat('en-US', { timeZone })
     return true
@@ -27,11 +28,9 @@ export function isSupportedTimeZone(timeZone: string): boolean {
   }
 }
 
-/** Zona efectiva + etiqueta. Zonas inválidas caen a CDMX sin etiqueta. */
+/** Zona efectiva + etiqueta. Zonas inválidas (p. ej. 'America/Guadalajara' guardada antes) caen a CDMX sin etiqueta. */
 function resolveZone(timeZone: string): { zone: string; label: string | undefined } {
-  const alias = ZONE_ALIASES[timeZone]
-  if (alias) return { zone: alias, label: ZONE_LABELS[timeZone] }
-  if (isSupportedTimeZone(timeZone)) return { zone: timeZone, label: ZONE_LABELS[timeZone] }
+  if (isSupportedTimeZone(timeZone)) return { zone: timeZone, label: knownLabel(timeZone) }
   return { zone: DEFAULT_TIME_ZONE, label: undefined }
 }
 
@@ -99,5 +98,5 @@ export function utcToZonedLocal(iso: string | null | undefined, timeZone: string
 
 /** Etiqueta corta de la zona para el panel ("hora CDMX"); sin etiqueta conocida, el nombre IANA. */
 export function zoneLabel(timeZone: string): string {
-  return ZONE_LABELS[timeZone] ?? resolveZone(timeZone).zone
+  return knownLabel(timeZone) ?? resolveZone(timeZone).zone
 }

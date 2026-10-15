@@ -28,12 +28,14 @@ test('formatReservedAt', () => {
   expect(formatReservedAt(d, 'America/Mexico_City')).toBe('16 de oct de 2026, 8:30 pm (hora CDMX)')
   expect(formatReservedAt(new Date('2026-10-17T14:05:00Z'), 'America/Mexico_City')).toBe('17 de oct de 2026, 8:05 am (hora CDMX)')
   expect(formatReservedAt(new Date('2026-10-17T06:00:00Z'), 'America/Mexico_City')).toBe('17 de oct de 2026, 12:00 am (hora CDMX)')
-  expect(formatReservedAt(d, 'America/Tijuana')).toBe('16 de oct de 2026, 7:30 pm')
+  expect(formatReservedAt(d, 'America/Tijuana')).toBe('16 de oct de 2026, 7:30 pm (hora Baja California)')
 })
 
-test('formatReservedAt: America/Guadalajara se calcula con CDMX y conserva "hora Jalisco"', () => {
+test('formatReservedAt: America/Guadalajara (no es zona IANA) o claves del prototipo → CDMX sin etiqueta', () => {
   const d = new Date('2026-10-17T02:30:00Z')
-  expect(formatReservedAt(d, 'America/Guadalajara')).toBe('16 de oct de 2026, 8:30 pm (hora Jalisco)')
+  expect(formatReservedAt(d, 'America/Guadalajara')).toBe('16 de oct de 2026, 8:30 pm')
+  expect(formatReservedAt(d, 'constructor')).toBe('16 de oct de 2026, 8:30 pm')
+  expect(formatReservedAt(d, 'toString')).toBe('16 de oct de 2026, 8:30 pm')
 })
 
 test('formatReservedAt: zona inválida → CDMX sin etiqueta, sin lanzar', () => {

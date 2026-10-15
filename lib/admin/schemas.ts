@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { MX_STATES } from '@/lib/domain/states'
+import { tenantSettingsWriteSchema } from '@/lib/tenant-settings'
 
 /**
  * Esquemas del panel (cliente y servidor). Espejo de las reglas de `admin_upsert_raffle`
@@ -150,4 +152,123 @@ export function emptyRaffle(): RaffleInput {
     reminder_2: null,
     seller_ids: [],
   }
+}
+
+// Cliente (tenants) ---------------------------------------------------------------------------------
+// Espejo de `admin_update_tenant` (0017). Cada sección del panel guarda solo sus claves; `faq`,
+// `templates` y `settings` se envían completos (la RPC reemplaza el objeto entero).
+
+/** Color hex `#RRGGBB` (misma regla que la RPC). */
+export const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/
+/** Usuario/id de redes (misma regla que la RPC). */
+export const SOCIAL_ID_RE = /^[A-Za-z0-9._]{1,60}$/
+export const SOCIAL_URL_MESSAGE = 'Escribe solo el usuario o id, sin la URL'
+
+/** Texto opcional: vacío o solo espacios → null. */
+const blankToNull = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v)
+
+const socialId = (label: string, stripAt: boolean) =>
+  z.preprocess(
+    (v) => {
+      if (typeof v !== 'string') return v
+      let s = v.trim()
+      if (stripAt) s = s.replace(/^@+/, '')
+      return s === '' ? null : s
+    },
+    z
+      .string()
+      .superRefine((s, ctx) => {
+        if (SOCIAL_ID_RE.test(s)) return
+        const looksLikeUrl = /[/:]|\.(com|net)\b/i.test(s)
+        ctx.addIssue({
+          code: 'custom',
+          message: looksLikeUrl ? SOCIAL_URL_MESSAGE : `${label}: solo letras, números, punto y guion bajo (máximo 60).`,
+        })
+      })
+      .nullable(),
+  )
+
+export const brandSchema = z.strictObject({
+  name: text(1, 100, 'Nombre'),
+  logo_url: z.preprocess(blankToNull, z.string().regex(/^https:\/\/\S+$/, 'El logo debe ser una URL https.').max(1000).nullable()),
+  brand_color: z
+    .string()
+    .trim()
+    .regex(HEX_COLOR_RE, 'Color: escribe un hex de 6 dígitos, p. ej. #CB3C35.')
+    .transform((s) => s.toUpperCase()),
+  invert_color: z.boolean(),
+})
+export type BrandInput = z.input<typeof brandSchema>
+
+export const faqItemSchema = z.object({
+  q: text(1, 200, 'Pregunta'),
+  a: text(1, 2000, 'Respuesta'),
+})
+
+export const contentSchema = z.strictObject({
+  phone_country_code: z.string().trim().regex(/^[0-9]{1,3}$/, 'Lada: de 1 a 3 dígitos (México = 52).'),
+  primary_phone: z.preprocess(
+    (v) => (typeof v === 'string' ? (v.replace(/\D/g, '') === '' ? null : v.replace(/\D/g, '')) : v),
+    z.string().regex(/^[0-9]{10}$/, 'Teléfono: escribe 10 dígitos.').nullable(),
+  ),
+  facebook_id: socialId('Facebook', false),
+  instagram_id: socialId('Instagram', true),
+  whatsapp_channel_url: z.preprocess(
+    blankToNull,
+    z.string().trim().regex(/^https:\/\/\S+$/, 'El canal debe ser un enlace https://').max(1000, 'Enlace demasiado largo.').nullable(),
+  ),
+  payment_warning_text: z.preprocess(blankToNull, optionalText(2000, 'Aviso de pago')),
+  faq: z.array(faqItemSchema).max(30, 'Máximo 30 preguntas.'),
+  privacy_notice_html: z.preprocess(blankToNull, optionalText(50_000, 'Aviso de privacidad')),
+  allowed_states: z
+    .array(z.enum(MX_STATES as [string, ...string[]], { error: 'Estado no válido.' }))
+    .max(40)
+    .refine((a) => new Set(a).size === a.length, 'Estados repetidos.'),
+})
+export type ContentInput = z.input<typeof contentSchema>
+
+export const TEMPLATE_MAX = 2000
+const templateText = z.string().max(TEMPLATE_MAX, `Máximo ${TEMPLATE_MAX.toLocaleString('es-MX')} caracteres.`)
+
+/** Plantillas completas (incluye `reminder` aunque el panel aún no la edite, para no borrarla). */
+export const templatesSchema = z.strictObject({
+  reservation: templateText.optional(),
+  payment_confirmed: templateText.optional(),
+  reminder: templateText.optional(),
+})
+export type TemplatesInput = z.infer<typeof templatesSchema>
+
+/** Parche aceptado por `admin_update_tenant` (todas las claves opcionales, sin extras). */
+export const tenantPatchSchema = z.strictObject({
+  ...brandSchema.partial().shape,
+  ...contentSchema.partial().shape,
+  settings: tenantSettingsWriteSchema.optional(),
+  templates: templatesSchema.optional(),
+})
+export type TenantPatch = z.output<typeof tenantPatchSchema>
+
+/** Errores de zod → primer mensaje por clave de primer nivel (`faq.2.q` → `faq`). */
+export function issuesByKey(error: z.ZodError): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const issue of error.issues) {
+    const key = String(issue.path[0] ?? '_')
+    if (!out[key]) out[key] = issue.message
+  }
+  return out
+}
+
+/** Texto por clave que `admin_update_tenant` rechazó (DETAIL). */
+export const TENANT_RPC_FIELD_MESSAGES: Partial<Record<string, string>> = {
+  name: 'Nombre no válido.',
+  logo_url: 'Logo no válido.',
+  brand_color: 'Color no válido.',
+  phone_country_code: 'Lada no válida.',
+  primary_phone: 'Teléfono no válido.',
+  facebook_id: SOCIAL_URL_MESSAGE,
+  instagram_id: SOCIAL_URL_MESSAGE,
+  whatsapp_channel_url: 'El canal debe ser un enlace https://',
+  faq: 'Revisa las preguntas frecuentes.',
+  allowed_states: 'Revisa los estados permitidos.',
+  settings: 'Revisa las opciones (alguna no es válida).',
+  templates: 'Revisa las plantillas (máximo 2,000 caracteres).',
 }

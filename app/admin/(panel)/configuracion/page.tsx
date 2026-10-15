@@ -1,12 +1,13 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { requireMember } from '@/lib/admin/session'
-import { ComingSoon, PageSkeleton } from '@/components/admin/PageHeader'
+import { loadTenantEditable } from '@/lib/admin/tenant-config'
+import { PageSkeleton } from '@/components/admin/PageHeader'
+import { OptionsForm } from '@/components/admin/settings/OptionsForm'
 
-export const metadata: Metadata = { title: 'Configuración' }
+export const metadata: Metadata = { title: 'Configuración · Opciones' }
 
-// Marcador: la tarea correspondiente del plan 3 reemplaza esta página.
-export default function Page() {
+export default function OptionsPage() {
   return (
     <Suspense fallback={<PageSkeleton />}>
       <Content />
@@ -15,6 +16,7 @@ export default function Page() {
 }
 
 async function Content() {
-  await requireMember(['admin', 'superadmin'])
-  return <ComingSoon title="Configuración" />
+  const member = await requireMember(['admin', 'superadmin'])
+  const tenant = await loadTenantEditable(member.tenantId)
+  return <OptionsForm initial={tenant.settings} />
 }
