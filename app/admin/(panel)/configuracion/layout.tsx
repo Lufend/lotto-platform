@@ -5,7 +5,7 @@ import { SettingsNav } from '@/components/admin/settings/shared'
 export default function ConfigLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <PageHeader title="Configuración" description="Marca, contenido y opciones del sitio." />
+      <PageHeader title="Configuración" description="Marca, contenido, opciones, portadas, cuentas de pago, vendedores y usuarios del panel." />
       <SettingsNav />
       {children}
     </>

@@ -13,6 +13,10 @@ const SECTIONS = [
   { href: '/admin/configuracion/marca', label: 'Marca' },
   { href: '/admin/configuracion/contenido', label: 'Contenido' },
   { href: '/admin/configuracion', label: 'Opciones' },
+  { href: '/admin/configuracion/portadas', label: 'Portadas' },
+  { href: '/admin/configuracion/cuentas', label: 'Cuentas' },
+  { href: '/admin/configuracion/vendedores', label: 'Vendedores' },
+  { href: '/admin/configuracion/usuarios', label: 'Usuarios' },
 ] as const
 
 /** Pestañas (enlaces) entre las secciones de Configuración. */

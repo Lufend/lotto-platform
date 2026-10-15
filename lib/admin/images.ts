@@ -45,3 +45,21 @@ export async function uploadPublicImage(tenantId: string, kind: ImageKind, file:
   if (error) throw new ImageUploadError('internal', error)
   return bucket.getPublicUrl(path).data.publicUrl
 }
+
+/**
+ * Borra (mejor esfuerzo) una imagen subida con `uploadPublicImage` a partir de su URL pública. Solo si la
+ * URL es de `<tenantId>/<kind>/` en el bucket; cualquier otra se ignora. Nunca lanza (se registra).
+ */
+export async function removePublicImage(tenantId: string, kind: ImageKind, url: string): Promise<void> {
+  try {
+    const bucket = createServiceClient().storage.from(PUBLIC_ASSETS_BUCKET)
+    const base = bucket.getPublicUrl('').data.publicUrl.replace(/\/?$/, '/')
+    if (!url.startsWith(base)) return
+    const path = decodeURIComponent(url.slice(base.length).split(/[?#]/)[0])
+    if (!new RegExp(`^${tenantId}/${kind}/[0-9a-f-]{36}\\.(jpg|png|webp)$`, 'i').test(path)) return
+    const { error } = await bucket.remove([path])
+    if (error) console.error('[admin/images] no se pudo borrar la imagen', { message: error.message })
+  } catch (err) {
+    console.error('[admin/images] no se pudo borrar la imagen', { message: (err as Error)?.message })
+  }
+}
