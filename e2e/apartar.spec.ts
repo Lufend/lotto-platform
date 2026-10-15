@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { config } from 'dotenv'
 import postgres from 'postgres'
+import { lockTestPhone, unlockTestPhone } from './phone-lock'
 
 config({ path: '.env.test', quiet: true })
 
@@ -14,6 +15,8 @@ let tenantId = ''
 let raffle: { id: string; start_from: number; total_tickets: number; digits: number }
 
 test.beforeAll(async () => {
+  test.setTimeout(180_000) // puede esperar a que verificador.spec.ts libere el teléfono
+  await lockTestPhone(PHONE)
   const [t] = await sql`select id from tenants where slug = 'demo'`
   tenantId = t.id
   const [r] = await sql`
@@ -35,6 +38,7 @@ async function cleanup() {
 test.beforeEach(cleanup)
 test.afterEach(cleanup)
 test.afterAll(async () => {
+  unlockTestPhone(PHONE)
   await sql.end()
 })
 

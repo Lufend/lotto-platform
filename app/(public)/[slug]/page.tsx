@@ -34,7 +34,7 @@ export default async function RafflePage({ params, searchParams }: PageProps<'/[
         if (isRaffleClosed(raffle)) redirect('/cerrado')
         return <RaffleList raffle={raffle} source={c.source} />
       case 'verificador':
-        return <Verifier raffle={raffle} />
+        return <Verifier raffle={raffle} initialQuery={first(query.q) ?? ''} />
       case 'boleto': {
         const n = Number.parseInt(first(query.n) ?? '', 10)
         return <TicketView raffle={raffle} number={Number.isInteger(n) && n >= 0 ? n : null} />
