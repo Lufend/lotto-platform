@@ -17,7 +17,7 @@ import { StatusBadge, ticketLabel } from './shared'
 
 export const rowId = (t: { number: number; sign: number }) => `${t.sign}-${t.number}`
 
-function dateText(iso: string | null, timeZone: string) {
+export function dateText(iso: string | null, timeZone: string) {
   if (!iso) return '—'
   const [d, t] = utcToZonedLocal(iso, timeZone).split('T')
   if (!d) return '—'
