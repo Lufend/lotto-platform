@@ -50,6 +50,8 @@ supabase/.temp/
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+# sesiones del panel guardadas por e2e/admin.setup.ts
+/e2e/.auth/
 
 # fixture generado por e2e/verificador.spec.ts
 /e2e/fixtures/comprobante.jpg

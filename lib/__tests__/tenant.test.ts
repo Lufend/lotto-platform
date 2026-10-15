@@ -1,4 +1,4 @@
-import { normalizeHost, hostToLookup } from '@/lib/tenant'
+import { normalizeHost, hostToLookup, requestHost } from '@/lib/tenant'
 
 const none = () => new URLSearchParams()
 
@@ -46,5 +46,21 @@ describe('hosts de desarrollo solo fuera de producción', () => {
     vi.stubEnv('NODE_ENV', 'production')
     vi.stubEnv('ALLOW_DEV_TENANT_HOSTS', 'true')
     expect(hostToLookup('demo.localhost', none(), 'panel.app')).toEqual({ kind: 'slug', slug: 'demo' })
+  })
+})
+
+describe('requestHost', () => {
+  test('host normal: se ignora X-Forwarded-Host', () => {
+    expect(requestHost('demo.localhost:3000', 'otro.com')).toBe('demo.localhost:3000')
+    expect(requestHost('rifas.com', 'otro.com')).toBe('rifas.com')
+  })
+  test('loopback (petición interna de redirect de Server Action): usa X-Forwarded-Host', () => {
+    expect(requestHost('localhost:3000', 'demo.localhost:3000')).toBe('demo.localhost:3000')
+    expect(requestHost('127.0.0.1:3000', 'a.com, b.com')).toBe('a.com')
+    expect(requestHost('[::1]:3000', 'demo.localhost:3000')).toBe('demo.localhost:3000')
+  })
+  test('loopback sin X-Forwarded-Host: se queda igual', () => {
+    expect(requestHost('localhost:3000', null)).toBe('localhost:3000')
+    expect(requestHost('localhost:3000', ' ')).toBe('localhost:3000')
   })
 })

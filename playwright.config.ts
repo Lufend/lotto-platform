@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// `*.localhost` resuelve a 127.0.0.1 en Chromium. Requiere .env.local y el seed (`npm run db:seed`).
+// `*.localhost` resuelve a 127.0.0.1 en Chromium. Requiere .env.local, el seed (`npm run db:seed`)
+// y los usuarios del panel (`npm run e2e:users`).
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -11,7 +12,11 @@ export default defineConfig({
     baseURL: 'http://demo.localhost:3000',
     trace: 'on-first-retry',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // Inicia sesión una vez por rol del panel y guarda storageState en e2e/.auth/ (ver admin-helpers.ts).
+    { name: 'setup', testMatch: /.*\.setup\.ts$/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, dependencies: ['setup'] },
+  ],
   webServer: {
     command: 'npm run dev',
     url: 'http://localhost:3000',

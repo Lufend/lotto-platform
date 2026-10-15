@@ -42,6 +42,19 @@ export function normalizeHost(host: string): string {
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 /**
+ * Host con el que se resuelve el cliente. Normalmente el header `Host`; pero si es la dirección
+ * propia del servidor (loopback) se usa `X-Forwarded-Host`: es el caso de la petición interna con
+ * la que Next renderiza el destino de un `redirect()` en una Server Action (va a
+ * `http://localhost:<puerto>` y reenvía los headers originales). No abre nada nuevo: el host
+ * reenviado pasa por la misma resolución dominio→cliente que un `Host` cualquiera.
+ */
+export function requestHost(host: string, forwardedHost: string | null): string {
+  if (!LOCAL_HOSTS.has(normalizeHost(host))) return host
+  const forwarded = forwardedHost?.split(',')[0]?.trim()
+  return forwarded ? forwarded : host
+}
+
+/**
  * Reglas de host de desarrollo (`<slug>.localhost`, `localhost?tenant=`): activas fuera de
  * producción o con `ALLOW_DEV_TENANT_HOSTS=true`. En producción saltarían el mapeo dominio→cliente.
  */

@@ -3,6 +3,8 @@ import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 
 const resolveTenant = vi.fn()
 vi.mock('@/lib/tenant-resolver', () => ({ resolveTenant: (...a: unknown[]) => resolveTenant(...a) }))
+const refreshSession = vi.fn()
+vi.mock('@/lib/supabase/proxy', () => ({ refreshSession: (...a: unknown[]) => refreshSession(...a) }))
 
 const { proxy, config } = await import('@/proxy')
 
@@ -23,7 +25,20 @@ function forwarded(res: Response, name: string) {
   return list.split(',').includes(name) ? res.headers.get(`x-middleware-request-${name}`) : null
 }
 
-beforeEach(() => resolveTenant.mockReset())
+beforeEach(() => {
+  resolveTenant.mockReset()
+  refreshSession.mockReset()
+})
+
+/** Sesión simulada: `apply` agrega una cookie renovada a la respuesta. */
+function session(userId: string | null) {
+  const apply = vi.fn((res: Response & { cookies: { set: (n: string, v: string) => void } }) => {
+    res.cookies.set('sb-x-auth-token', 'renovada')
+    return res
+  })
+  refreshSession.mockResolvedValue({ userId, apply })
+  return apply
+}
 
 test('cliente activo: x-tenant-id falsificado se reemplaza por el resuelto', async () => {
   resolveTenant.mockResolvedValue({ id: REAL, status: 'active' })
@@ -60,4 +75,84 @@ test('el matcher cubre todo salvo estáticos de Next y favicon', () => {
   expect(m('/file.svg')).toBe(true)
   expect(m('/fonts/poppins.woff2')).toBe(true)
   expect(m('/favicon.ico.php')).toBe(true)
+})
+
+describe('panel /admin', () => {
+  beforeEach(() => resolveTenant.mockResolvedValue({ id: REAL, status: 'active' }))
+
+  test('rutas públicas no refrescan sesión', async () => {
+    await proxy(req('http://demo.localhost:3000/D001-lista'))
+    await proxy(req('http://demo.localhost:3000/administrador'))
+    expect(refreshSession).not.toHaveBeenCalled()
+  })
+
+  test('host desconocido en /admin: rewrite sin tocar la sesión', async () => {
+    resolveTenant.mockResolvedValue(null)
+    const res = await proxy(req('http://nadie.localhost:3000/admin'))
+    expect(res.headers.get('x-middleware-rewrite')).toContain('/not-configured')
+    expect(refreshSession).not.toHaveBeenCalled()
+  })
+
+  test('sin sesión: GET /admin → login (sin next para la portada)', async () => {
+    const apply = session(null)
+    const res = await proxy(req('http://demo.localhost:3000/admin'))
+    expect(res.status).toBe(307)
+    expect(new URL(res.headers.get('location')!).pathname + new URL(res.headers.get('location')!).search).toBe('/admin/login')
+    expect(apply).toHaveBeenCalled()
+  })
+
+  test('sin sesión: GET /admin/rifas?x=1 → login con next', async () => {
+    session(null)
+    const res = await proxy(req('http://demo.localhost:3000/admin/rifas?x=1'))
+    const loc = new URL(res.headers.get('location')!)
+    expect(loc.host).toBe('demo.localhost:3000')
+    expect(loc.pathname).toBe('/admin/login')
+    expect(loc.searchParams.get('next')).toBe('/admin/rifas?x=1')
+  })
+
+  test('sin sesión: login y aceptar pasan, con x-tenant-id y x-admin-path propios', async () => {
+    session(null)
+    for (const path of ['/admin/login?e=sin-acceso', '/admin/aceptar?token_hash=abc&type=invite']) {
+      const r = new NextRequest('http://demo.localhost:3000' + path, {
+        headers: { 'x-tenant-id': SPOOF, 'x-admin-path': '/evil' },
+      })
+      const res = await proxy(r)
+      expect(res.headers.get('location')).toBeNull()
+      expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
+      expect(forwarded(res, 'x-admin-path')).toBe(path)
+    }
+  })
+
+  test('sin sesión: POST (Server Action) no se redirige; decide requireMember', async () => {
+    session(null)
+    const res = await proxy(new NextRequest('http://demo.localhost:3000/admin/rifas', { method: 'POST' }))
+    expect(res.headers.get('location')).toBeNull()
+    expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
+  })
+
+  test('con sesión: pasa y copia las cookies renovadas a la respuesta', async () => {
+    const apply = session('user-1')
+    const res = await proxy(req('http://demo.localhost:3000/admin/boletos'))
+    expect(res.headers.get('location')).toBeNull()
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(res.headers.get('set-cookie')).toContain('sb-x-auth-token=renovada')
+    expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
+  })
+
+  test('x-admin-path enviado por el navegador se elimina fuera del panel', async () => {
+    const r = new NextRequest('http://demo.localhost:3000/', { headers: { 'x-admin-path': '/admin' } })
+    const res = await proxy(r)
+    expect(forwarded(res, 'x-admin-path')).toBeNull()
+  })
+})
+
+test('redirect de Server Action (Host loopback + X-Forwarded-Host): resuelve el cliente reenviado', async () => {
+  resolveTenant.mockResolvedValue({ id: REAL, status: 'active' })
+  refreshSession.mockResolvedValue({ userId: 'u1', apply: (r: Response) => r })
+  const r = new NextRequest('http://localhost:3000/admin', {
+    headers: { host: 'localhost:3000', 'x-forwarded-host': 'demo.localhost:3000', 'x-tenant-id': SPOOF },
+  })
+  const res = await proxy(r)
+  expect(resolveTenant).toHaveBeenCalledWith({ kind: 'slug', slug: 'demo' })
+  expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
 })
