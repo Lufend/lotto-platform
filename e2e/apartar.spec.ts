@@ -186,6 +186,22 @@ test('error del servidor: muestra el mensaje y el reintento usa la misma llave',
   await expect(dialog(page).getByRole('region', { name: 'Apartados' }).getByText(fmt(a), { exact: true })).toBeVisible()
   expect(keys).toHaveLength(2)
   expect(keys[1]).toBe(keys[0])
+  // El cliente demo no habilita show_folio: el resultado no muestra el folio.
+  await expect(dialog(page).getByText(/Folio:/)).toHaveCount(0)
+})
+
+test('rifa cerrada al apartar: muestra el aviso y lleva a /cerrado', async ({ page }) => {
+  await page.route('**/api/reserve', (route) =>
+    route.fulfill({ status: 409, json: { error: 'closed', message: 'Esta rifa ya está cerrada.' } }),
+  )
+  const [a] = await freeNumbers(1)
+  await page.goto('/D001-lista')
+  await select(page, a)
+  await openModal(page)
+  await fillForm(page)
+  await dialog(page).getByRole('button', { name: 'APARTAR' }).click()
+  await expect(dialog(page).getByRole('alert')).toHaveText('Esta rifa ya está cerrada.')
+  await expect(page).toHaveURL(/\/cerrado$/, { timeout: 10_000 })
 })
 
 test('Escape cierra y devuelve el foco a APARTAR; el botón de WhatsApp se oculta con la selección', async ({ page }) => {

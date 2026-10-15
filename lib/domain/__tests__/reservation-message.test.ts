@@ -31,6 +31,18 @@ test('formatReservedAt', () => {
   expect(formatReservedAt(d, 'America/Tijuana')).toBe('16 de oct de 2026, 7:30 pm')
 })
 
+test('formatReservedAt: America/Guadalajara se calcula con CDMX y conserva "hora Jalisco"', () => {
+  const d = new Date('2026-10-17T02:30:00Z')
+  expect(formatReservedAt(d, 'America/Guadalajara')).toBe('16 de oct de 2026, 8:30 pm (hora Jalisco)')
+})
+
+test('formatReservedAt: zona inválida → CDMX sin etiqueta, sin lanzar', () => {
+  const d = new Date('2026-10-17T02:30:00Z')
+  expect(() => formatReservedAt(d, 'Invalid/Zone')).not.toThrow()
+  expect(formatReservedAt(d, 'Invalid/Zone')).toBe('16 de oct de 2026, 8:30 pm')
+  expect(formatReservedAt(d, '')).toBe('16 de oct de 2026, 8:30 pm')
+})
+
 test('pricesText', () => {
   expect(pricesText([{ qty: 1, total: 59 }, { qty: 10, total: 590 }])).toBe('1 BOLETO POR $59\n10 BOLETOS POR $590')
 })

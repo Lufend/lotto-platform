@@ -1,5 +1,6 @@
 import { cache } from 'react'
 import { headers } from 'next/headers'
+import { notFound } from 'next/navigation'
 import { cacheLife, cacheTag } from 'next/cache'
 
 /** Header de request que el proxy inyecta con el id del cliente resuelto. */
@@ -93,10 +94,11 @@ export async function loadPublicTenant(id: string): Promise<PublicTenant> {
 
 /**
  * Cliente de la request actual: lee `x-tenant-id` (puesto por el proxy) fuera del ámbito
- * cacheado y delega en `loadPublicTenant`. Memoizado por request con `React.cache`.
+ * cacheado y delega en `loadPublicTenant` (sin header → `notFound()`). Memoizado por request con `React.cache`.
  */
 export const getTenant = cache(async (): Promise<PublicTenant> => {
   const id = (await headers()).get(TENANT_HEADER)
-  if (!id) throw new Error('Request sin x-tenant-id: la ruta pública requiere el proxy de clientes')
+  // Sin header (no debería pasar: el proxy corre en todo salvo estáticos) → 404, no un 500.
+  if (!id) notFound()
   return loadPublicTenant(id)
 })

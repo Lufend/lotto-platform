@@ -28,6 +28,7 @@ type Props = {
   sign: number
   allowedStates: readonly string[]
   source: 't' | 'f' | 'n' | 'v' | null
+  showFolio: boolean
   /** `reserved` = el servidor respondió con un resultado (hubo o no números apartados). */
   onClose: (reserved: boolean) => void
 }
@@ -41,7 +42,7 @@ const label = 'flex flex-col gap-1 text-sm font-semibold uppercase'
  * Modal de apartado (diálogo nativo): teléfono con búsqueda de contacto, nombre, apellido, estado y
  * signo; envía a /api/reserve con una llave de idempotencia por apertura y muestra el resultado.
  */
-export function ReserveModal({ raffle, selection, sign: initialSign, allowedStates, source, onClose }: Props) {
+export function ReserveModal({ raffle, selection, sign: initialSign, allowedStates, source, showFolio, onClose }: Props) {
   const router = useRouter()
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -150,7 +151,14 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
     lookupCtrl.current = ac
     void (async () => {
       try {
-        const res = await fetch(`/api/contact?phone=${p}`, { cache: 'no-store', signal: ac.signal })
+        // POST: el teléfono no viaja en la URL (logs/historial).
+        const res = await fetch('/api/contact', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ phone: p }),
+          cache: 'no-store',
+          signal: ac.signal,
+        })
         if (!res.ok) return
         const data = (await res.json()) as ContactLookup
         if (ac.signal.aborted) return
@@ -198,9 +206,11 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
           idempotencyKey,
         }),
       })
-      const body = (await res.json().catch(() => null)) as (Outcome & { message?: string }) | null
+      const body = (await res.json().catch(() => null)) as (Outcome & { error?: string; message?: string }) | null
       if (!res.ok || !body?.result) {
         setError(typeof body?.message === 'string' ? body.message : MESSAGES.internal)
+        // Rifa cerrada: se muestra el aviso y se lleva a /cerrado.
+        if (body?.error === 'closed') autoTimer.current = setTimeout(() => router.push('/cerrado'), AUTO_NEXT_MS)
         return
       }
       reserved.current = true
@@ -244,6 +254,7 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
             next={outcome.next}
             digits={raffle.digits}
             isFree={raffle.is_free}
+            showFolio={showFolio}
             onClose={close}
           />
         ) : (

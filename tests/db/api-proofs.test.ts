@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createTenant, sql } from './helpers'
-import { handleProof } from '@/lib/api/proofs'
+import { handleProof, MAX_PROOF_BYTES } from '@/lib/api/proofs'
 import { handleReserve } from '@/lib/api/reserve'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -109,13 +109,30 @@ describe('API de comprobante', () => {
     expect(after.some((n) => n.includes(`/${p}/`))).toBe(false)
   })
 
-  test('archivo de 11 MB → 413 file_too_large y sin objeto', async () => {
+  test('archivo de 5 MB → 413 file_too_large y sin objeto', async () => {
     const p = phone()
-    const big = new File([new Uint8Array(11 * 1024 * 1024).fill(0xff)], 'big.jpg', { type: 'image/jpeg' })
+    const big = new File([new Uint8Array(5 * 1024 * 1024).fill(0xff)], 'big.jpg', { type: 'image/jpeg' })
     const res = await handleProof(proofReq(t.tenantId, { raffleId: t.raffleId, phone: p, file: big }))
     expect(res.status).toBe(413)
     expect((await res.json()).error).toBe('file_too_large')
     expect((await objects(t.tenantId)).some((n) => n.includes(`/${p}/`))).toBe(false)
+  })
+
+  test('límite 4 MB: 4 MB + 1 byte → 413 (aunque el Content-Length pase el pre-chequeo)', async () => {
+    expect(MAX_PROOF_BYTES).toBe(4 * 1024 * 1024)
+    const p = phone()
+    const bytes = new Uint8Array(MAX_PROOF_BYTES + 1).fill(0xff)
+    const res = await handleProof(proofReq(t.tenantId, { raffleId: t.raffleId, phone: p, file: new File([bytes], 'x.jpg', { type: 'image/jpeg' }) }))
+    expect(res.status).toBe(413)
+    expect((await res.json()).message).toBe('El archivo es muy grande (máx 4 MB).')
+  })
+
+  test('Content-Length de 4 MB + 1 MB + 1 → 413 sin leer el cuerpo', async () => {
+    const req = proofReq(t.tenantId, { raffleId: t.raffleId, phone: phone(), file: new File([JPG], 'c.jpg', { type: 'image/jpeg' }) })
+    const headers = new Headers(req.headers)
+    headers.set('content-length', String(5 * 1024 * 1024 + 1))
+    const res = await handleProof(new Request(req.url, { method: 'POST', headers, body: await req.blob() }))
+    expect(res.status).toBe(413)
   })
 
   test('Content-Length enorme → 413 sin leer el cuerpo', async () => {

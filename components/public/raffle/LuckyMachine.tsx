@@ -99,7 +99,8 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
       if (frame.current !== null) cancelAnimationFrame(frame.current)
       frame.current = null
       setSpinning(false)
-      setError(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : 'Sin conexión, intenta de nuevo.')
+      // fetch rechaza con TypeError ante fallas de red (mensaje distinto por navegador).
+      setError(e instanceof TypeError || !(e instanceof Error) ? 'Sin conexión, intenta de nuevo.' : e.message)
       return
     }
     if (ac.signal.aborted) return

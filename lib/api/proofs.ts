@@ -1,11 +1,13 @@
 import 'server-only'
-import { rpcErrorCode } from '@/lib/api/errors'
-import { fail, json, resolveRaffle } from '@/lib/api/read-common'
+import { logApiError } from '@/lib/api/errors'
+import { fail, failRpc, json, resolveRaffle } from '@/lib/api/read-common'
 import { normalizePhone } from '@/lib/domain/phone'
 import { tenantIdFrom } from '@/lib/request'
 import { createServiceClient } from '@/lib/supabase/service'
 
-const MAX_BYTES = 10 * 1024 * 1024
+// Límite de cuerpo de Vercel (~4.5 MB): comprobantes de hasta 4 MB.
+export const MAX_PROOF_BYTES = 4 * 1024 * 1024
+const MAX_BYTES = MAX_PROOF_BYTES
 const MULTIPART_OVERHEAD = 1024 * 1024
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -56,7 +58,8 @@ export async function handleProof(req: Request): Promise<Response> {
   let resolved: Awaited<ReturnType<typeof resolveRaffle>>
   try {
     resolved = await resolveRaffle(req, raffleId)
-  } catch {
+  } catch (err) {
+    logApiError('proofs', err)
     return fail('internal')
   }
   if (resolved instanceof Response) return resolved
@@ -82,7 +85,10 @@ export async function handleProof(req: Request): Promise<Response> {
   const db = createServiceClient()
   const bucket = db.storage.from('proofs')
   const { error: upErr } = await bucket.upload(path, bytes, { contentType: file.type, upsert: false })
-  if (upErr) return fail('internal')
+  if (upErr) {
+    logApiError('proofs', upErr)
+    return fail('internal')
+  }
 
   const { data, error } = await db.rpc('attach_proof', {
     p_tenant_id: tenantId,
@@ -93,7 +99,9 @@ export async function handleProof(req: Request): Promise<Response> {
   if (error || !data) {
     // Mejor esfuerzo: no dejar el objeto huérfano.
     await bucket.remove([path]).catch(() => {})
-    return fail(error ? rpcErrorCode(error) : 'internal')
+    if (error) return failRpc('proofs', error)
+    logApiError('proofs', { message: 'attach_proof sin id' })
+    return fail('internal')
   }
   return json({ proofId: data as string })
 }

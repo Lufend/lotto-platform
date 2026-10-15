@@ -14,6 +14,18 @@ export function rpcErrorCode(err: { message?: string } | null): RpcErrorCode {
   return KNOWN.has(msg) ? (msg as RpcErrorCode) : 'internal'
 }
 
+/**
+ * Log de fallas internas de la API. Solo código y mensaje del error (de Postgres/Supabase/JS):
+ * nunca teléfonos, nombres, cuerpos de request ni contenido de archivos.
+ */
+export function logApiError(name: string, error: unknown): void {
+  const e = (typeof error === 'object' && error !== null ? error : { message: String(error) }) as {
+    code?: unknown
+    message?: unknown
+  }
+  console.error(`[api/${name}]`, { code: e.code, message: e.message })
+}
+
 export function errorResponse(code: RpcErrorCode): Response {
   return Response.json({ error: code, message: MESSAGES[code] }, { status: STATUS[code] })
 }

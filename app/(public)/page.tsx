@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { getTenant } from '@/lib/tenant'
-import { getCovers, getTenantConfig, listPublicRaffles } from '@/lib/public-data'
+import { getCovers, getTenantConfig, listPublicRaffles, pickCurrentRaffle } from '@/lib/public-data'
+import { httpsUrlOrNull } from '@/lib/domain/url-params'
 import { CoverCarousel } from '@/components/public/CoverCarousel'
 import { Faq } from '@/components/public/Faq'
 import { WhatsAppIcon, FacebookIcon, InstagramIcon } from '@/components/public/Icons'
@@ -16,13 +17,14 @@ export default async function HomePage() {
     listPublicRaffles(tenant.id),
     getCovers(tenant.id),
   ])
-  const latest = raffles[0]
+  const latest = pickCurrentRaffle(raffles)
   const byId = new Map(raffles.map((r) => [r.id, r.code]))
   const items = covers.map((c) => {
     const code = c.raffle_id ? byId.get(c.raffle_id) : undefined
     return { id: c.id, image_url: c.image_url, href: code ? `/${code}-lista` : null }
   })
-  const hasContact = tenant.whatsapp_channel_url || tenant.facebook_id || tenant.instagram_id
+  const channel = httpsUrlOrNull(tenant.whatsapp_channel_url)
+  const hasContact = channel || tenant.facebook_id || tenant.instagram_id
   return (
     <main className="flex flex-1 flex-col gap-6 pb-4">
       <h1 className="px-4 text-center text-2xl font-semibold text-brand">{tenant.name}</h1>
@@ -50,8 +52,8 @@ export default async function HomePage() {
         </h2>
         {hasContact ? (
           <div className="flex flex-wrap justify-center gap-3 text-sm font-semibold">
-            {tenant.whatsapp_channel_url ? (
-              <a href={tenant.whatsapp_channel_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl border border-brand px-3 py-2 text-brand">
+            {channel ? (
+              <a href={channel} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl border border-brand px-3 py-2 text-brand">
                 <WhatsAppIcon className="h-5 w-5" /> Canal de WhatsApp
               </a>
             ) : null}

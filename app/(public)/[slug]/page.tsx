@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation'
 import { getTenant } from '@/lib/tenant'
 import { getPublicRaffleByCode, getTenantConfig, isRaffleClosed } from '@/lib/public-data'
 import { slugCandidates } from '@/lib/domain/slugs'
+import { ticketNumberParam, verifierPrefill } from '@/lib/domain/url-params'
 import { RaffleList } from '@/components/public/raffle/RaffleList'
 import { Verifier } from '@/components/public/raffle/Verifier'
 import { TicketView } from '@/components/public/raffle/TicketView'
@@ -34,11 +35,9 @@ export default async function RafflePage({ params, searchParams }: PageProps<'/[
         if (isRaffleClosed(raffle)) redirect('/cerrado')
         return <RaffleList raffle={raffle} source={c.source} />
       case 'verificador':
-        return <Verifier raffle={raffle} initialQuery={first(query.q) ?? ''} />
-      case 'boleto': {
-        const n = Number.parseInt(first(query.n) ?? '', 10)
-        return <TicketView raffle={raffle} number={Number.isInteger(n) && n >= 0 ? n : null} />
-      }
+        return <Verifier raffle={raffle} initialQuery={verifierPrefill(first(query.q))} />
+      case 'boleto':
+        return <TicketView raffle={raffle} number={ticketNumberParam(first(query.n))} />
       case 'gracias':
         return <ThankYou code={raffle.code} folio={first(query.folio)} />
     }

@@ -5,7 +5,8 @@ import { MESSAGES } from '@/lib/domain/messages'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
-const MAX_BYTES = 10 * 1024 * 1024
+// Límite de cuerpo de las funciones de Vercel (~4.5 MB): el comprobante ya comprimido va hasta 4 MB.
+const MAX_BYTES = 4 * 1024 * 1024
 
 type Phase = 'idle' | 'preparing' | 'uploading' | 'error'
 
@@ -50,6 +51,11 @@ function upload(form: FormData, onProgress: (pct: number) => void): Promise<Uplo
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress(100)
         resolve({ ok: true })
+        return
+      }
+      // 413 puede venir de la plataforma (cuerpo no JSON): siempre el mensaje de archivo grande.
+      if (xhr.status === 413) {
+        resolve({ ok: false, message: MESSAGES.file_too_large })
         return
       }
       const body = xhr.response as { message?: unknown } | null

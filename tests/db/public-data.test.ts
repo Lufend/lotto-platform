@@ -8,6 +8,7 @@ import {
   getTenantConfig,
   isRaffleClosed,
   listPublicRaffles,
+  pickCurrentRaffle,
   type PublicRaffle,
 } from '@/lib/public-data'
 
@@ -77,5 +78,16 @@ describe('public-data', () => {
     expect(isRaffleClosed({ ...base, date_mode: 'DATE', draw_date: '2026-06-16T12:00:00Z' }, now)).toBe(false)
     expect(isRaffleClosed({ ...base, date_mode: 'SOLD_OUT', draw_date: '2026-06-14T12:00:00Z', is_active: true }, now)).toBe(false)
     expect(isRaffleClosed({ ...base, is_active: false }, now)).toBe(true)
+  })
+
+  test('pickCurrentRaffle: primera abierta; si todas cerradas, la primera; vacío → null', async () => {
+    const base = (await getPublicRaffleById(t.tenantId, t.raffleId)) as PublicRaffle
+    const now = new Date('2026-06-15T12:00:00Z')
+    const closed = { ...base, id: 'a', date_mode: 'DATE' as const, draw_date: '2026-06-14T12:00:00Z' }
+    const inactive = { ...base, id: 'b', is_active: false }
+    const open = { ...base, id: 'c', date_mode: 'DATE' as const, draw_date: '2026-06-16T12:00:00Z' }
+    expect(pickCurrentRaffle([closed, inactive, open], now)?.id).toBe('c')
+    expect(pickCurrentRaffle([closed, inactive], now)?.id).toBe('a')
+    expect(pickCurrentRaffle([], now)).toBeNull()
   })
 })

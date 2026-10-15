@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isSupportedTimeZone } from '@/lib/domain/dates'
 
 /** Flags tipados de `tenants.settings` (spec §3.2). Compartido entre panel y servidor. */
 export const tenantSettingsSchema = z.object({
@@ -8,7 +9,13 @@ export const tenantSettingsSchema = z.object({
   show_whatsapp_in_payments: z.boolean().default(true),
   show_folio: z.boolean().default(false),
   after_reserve: z.enum(['whatsapp', 'thank_you', 'ticket']).default('whatsapp'),
-  reservation_date_timezone: z.string().nullable().default(null),
+  // Zona inválida guardada → null (no se lanza: son datos de cliente ya almacenados).
+  reservation_date_timezone: z
+    .string()
+    .nullable()
+    .default(null)
+    .catch(null)
+    .transform((tz) => (tz && isSupportedTimeZone(tz) ? tz : null)),
   unpaid_label: z.string().default('NO PAGADO'),
   include_previous_unpaid: z.boolean().default(true),
   proof_upload_enabled: z.boolean().default(true),

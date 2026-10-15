@@ -15,6 +15,16 @@ const req = (path: string, tenantId: string | null, forwarded = ip()) =>
   new Request('http://demo.test' + path, {
     headers: { ...(tenantId ? { 'x-tenant-id': tenantId } : {}), 'x-forwarded-for': forwarded },
   })
+const post = (body: unknown, tenantId: string | null, forwarded = ip()) =>
+  new Request('http://demo.test/x', {
+    method: 'POST',
+    headers: {
+      ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+      'x-forwarded-for': forwarded,
+      'content-type': 'application/json',
+    },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  })
 
 describe('API de lectura', () => {
   let t: Awaited<ReturnType<typeof createTenant>>
@@ -76,19 +86,31 @@ describe('API de lectura', () => {
   })
 
   test('contact', async () => {
-    const res = await handleContact(req(`/x?phone=${encodeURIComponent('+52 899 123 4567')}`, t.tenantId))
+    const res = await handleContact(post({ phone: '+52 899 123 4567' }, t.tenantId))
     expect(res.status).toBe(200)
     expect((await res.json()).exists).toBe(true)
-    const bad = await handleContact(req(`/x?phone=123`, t.tenantId))
+    const bad = await handleContact(post({ phone: '123' }, t.tenantId))
     expect(bad.status).toBe(400)
     expect((await bad.json()).error).toBe('invalid_input')
-    expect((await handleContact(req(`/x?phone=8991234567`, null))).status).toBe(404)
+    expect((await handleContact(post('no es json', t.tenantId))).status).toBe(400)
+    expect((await handleContact(post({ phone: 8991234567 }, t.tenantId))).status).toBe(400)
+    expect((await handleContact(post({ phone: '8991234567' }, null))).status).toBe(404)
+  })
+
+  test('tickets: body inválido → 400; rifa de otro cliente → 404', async () => {
+    expect((await handleTickets(post('no es json', t.tenantId))).status).toBe(400)
+    expect((await handleTickets(post({ raffleId: t.raffleId, q: '' }, t.tenantId))).status).toBe(400)
+    expect((await handleTickets(post({ raffleId: t.raffleId, q: '1', cursor: 'x' }, t.tenantId))).status).toBe(400)
+    expect((await handleTickets(post({ raffleId: t.raffleId, q: '1', cursor: -1 }, t.tenantId))).status).toBe(400)
+    expect((await handleTickets(post({ raffleId: other.raffleId, q: '1' }, t.tenantId))).status).toBe(404)
+    const ok = await handleTickets(post({ raffleId: t.raffleId, q: '8991234567', cursor: 0 }, t.tenantId))
+    expect(ok.status).toBe(200)
   })
 
   test('tickets por teléfono y rate limit', async () => {
     const mine = ip()
-    const path = `/x?raffleId=${t.raffleId}&q=8991234567`
-    const res = await handleTickets(req(path, t.tenantId, mine))
+    const payload = { raffleId: t.raffleId, q: '8991234567' }
+    const res = await handleTickets(post(payload, t.tenantId, mine))
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.items.length).toBe(3)
@@ -96,7 +118,7 @@ describe('API de lectura', () => {
     // El límite es por cubeta de 1 minuto (30 llamadas): 61 llamadas garantizan un 429 aunque cruce de cubeta.
     let limited: Response | null = null
     for (let i = 0; i < 61 && !limited; i++) {
-      const r2 = await handleTickets(req(path, t.tenantId, mine))
+      const r2 = await handleTickets(post(payload, t.tenantId, mine))
       if (r2.status === 429) limited = r2
     }
     expect(limited).not.toBeNull()

@@ -175,6 +175,14 @@ export function isRaffleClosed(r: PublicRaffle, now: Date = new Date()): boolean
   return r.date_mode === 'DATE' && r.draw_date !== null && new Date(r.draw_date) < now
 }
 
+/**
+ * Rifa "actual" para home y encabezado: la primera abierta en el orden de `listPublicRaffles`;
+ * si todas están cerradas, la primera de la lista (o null si no hay rifas).
+ */
+export function pickCurrentRaffle(raffles: PublicRaffle[], now: Date = new Date()): PublicRaffle | null {
+  return raffles.find((r) => !isRaffleClosed(r, now)) ?? raffles[0] ?? null
+}
+
 // Memoización por request (React cache): Header, Footer y páginas comparten las mismas lecturas.
 export const getTenantConfig = cache(getTenantConfigImpl)
 export const listPublicRaffles = cache(listPublicRafflesImpl)

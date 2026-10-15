@@ -9,6 +9,7 @@ const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 test.describe.configure({ mode: 'serial' })
 
 let closedRaffleId: string | null = null
+let futureClosedId: string | null = null
 
 test.beforeAll(async () => {
   const [tenant] = await sql`select id from tenants where slug = 'demo'`
@@ -18,10 +19,18 @@ test.beforeAll(async () => {
     values (${tenant.id}, 'DCLOSE', 'Rifa vencida', 'Rifa vencida', 100, 3, 1, now() - interval '1 day', true, true)
     returning id`
   closedRaffleId = r.id
+  // Inactiva con sorteo lejano: ordena primero en listPublicRaffles pero está cerrada.
+  await sql`delete from raffles where tenant_id = ${tenant.id} and code = 'DFUTOFF'`
+  const [f] = await sql`
+    insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, is_active, is_ready_for_sale)
+    values (${tenant.id}, 'DFUTOFF', 'Rifa inactiva', 'Rifa inactiva', 100, 3, 1, now() + interval '3650 days', false, true)
+    returning id`
+  futureClosedId = f.id
 })
 
 test.afterAll(async () => {
   if (closedRaffleId) await sql`delete from raffles where id = ${closedRaffleId}`
+  if (futureClosedId) await sql`delete from raffles where id = ${futureClosedId}`
   await sql.end()
 })
 
@@ -75,4 +84,37 @@ test('páginas simples', async ({ page }) => {
   await expect(page.getByText('Boletos agotados')).toBeVisible()
   await page.goto('/aviso-privacidad')
   await expect(page.getByRole('heading', { name: /privacidad/i })).toBeVisible()
+})
+
+test('home y encabezado apuntan a la rifa abierta aunque una cerrada ordene primero', async ({ page }) => {
+  // DFUTOFF (inactiva, sorteo en 10 años) es la primera de listPublicRaffles. Otras specs pueden
+  // crear rifas abiertas temporales (p. ej. DSIGN), así que se verifica que no se elija la cerrada.
+  await page.goto('/')
+  const cta = page.getByRole('link', { name: 'VER DISPONIBLES' })
+  await expect(cta).toHaveAttribute('href', /^\/[A-Za-z0-9]+-lista$/)
+  await expect(cta).not.toHaveAttribute('href', '/DFUTOFF-lista')
+  await expect(cta).not.toHaveAttribute('href', '/DCLOSE-lista')
+  for (const link of await page.getByRole('link', { name: 'SUBE TU PAGO' }).all()) {
+    await expect(link).not.toHaveAttribute('href', '/DFUTOFF-verificador')
+    await expect(link).not.toHaveAttribute('href', '/DCLOSE-verificador')
+  }
+})
+
+test('/apple-touch-icon.png en el host demo: no es 500 (el proxy corre y la página responde 404)', async ({ request }) => {
+  const res = await request.get('/apple-touch-icon.png')
+  expect(res.status()).toBeLessThan(500)
+  // Los archivos de public/ se siguen sirviendo para hosts conocidos.
+  const svg = await request.get('/file.svg')
+  expect(svg.status()).toBe(200)
+  expect(svg.headers()['content-type']).toContain('image/svg+xml')
+})
+
+test('/api/contact y /api/tickets: GET → 405 (el teléfono no va en la URL)', async ({ request }) => {
+  expect((await request.get('/api/contact?phone=8990000000')).status()).toBe(405)
+  expect((await request.get('/api/tickets?raffleId=x&q=8990000000')).status()).toBe(405)
+})
+
+test('?n= del boleto solo acepta dígitos', async ({ page }) => {
+  await page.goto('/D001-boleto?n=12abc')
+  await expect(page.getByText('Ingresa un número de boleto')).toBeVisible()
 })

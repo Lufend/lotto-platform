@@ -10,7 +10,7 @@ export const MESSAGES: Record<RpcErrorCode, string> = {
   invalid_input: 'Revisa los datos e intenta de nuevo.',
   not_found: 'No encontramos la rifa.',
   no_reserved_tickets: 'No tienes boletos apartados en esta rifa.',
-  file_too_large: 'El archivo es muy grande (máx 10 MB).',
+  file_too_large: 'El archivo es muy grande (máx 4 MB).',
   unsupported_type: 'Sube una imagen (JPG, PNG, WEBP) o PDF.',
   internal: 'Ocurrió un error, intenta de nuevo.',
 }

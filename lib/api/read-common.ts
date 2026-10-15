@@ -1,5 +1,5 @@
 import 'server-only'
-import { errorResponse, type RpcErrorCode } from '@/lib/api/errors'
+import { errorResponse, logApiError, rpcErrorCode, type RpcErrorCode } from '@/lib/api/errors'
 import { getPublicRaffleById, type PublicRaffle } from '@/lib/public-data'
 import { tenantIdFrom } from '@/lib/request'
 import { createPublicClient } from '@/lib/supabase/server'
@@ -16,13 +16,26 @@ export function fail(code: RpcErrorCode): Response {
   return res
 }
 
+/** Error de RPC → respuesta; los no mapeados (internal) se registran con `logApiError`. */
+export function failRpc(name: string, error: { code?: string; message?: string }): Response {
+  const code = rpcErrorCode(error)
+  if (code === 'internal') logApiError(name, error)
+  return fail(code)
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Verifica tenant + que la rifa pertenezca a él. Devuelve la rifa o una Response de error. */
 export async function resolveRaffle(req: Request, raffleId: string): Promise<{ tenantId: string; raffle: PublicRaffle } | Response> {
   const tenantId = tenantIdFrom(req)
   if (!tenantId || !UUID.test(tenantId) || !UUID.test(raffleId)) return fail('not_found')
-  const raffle = await getPublicRaffleById(tenantId, raffleId)
+  let raffle: PublicRaffle | null
+  try {
+    raffle = await getPublicRaffleById(tenantId, raffleId)
+  } catch (err) {
+    logApiError('resolve-raffle', err)
+    return fail('internal')
+  }
   if (!raffle) return fail('not_found')
   return { tenantId, raffle }
 }
@@ -32,7 +45,10 @@ export async function resolveTenantId(req: Request): Promise<string | Response> 
   const tenantId = tenantIdFrom(req)
   if (!tenantId || !UUID.test(tenantId)) return fail('not_found')
   const { data, error } = await createPublicClient().from('public_tenant').select('id').eq('id', tenantId).maybeSingle()
-  if (error) return fail('internal')
+  if (error) {
+    logApiError('resolve-tenant', error)
+    return fail('internal')
+  }
   return data ? tenantId : fail('not_found')
 }
 

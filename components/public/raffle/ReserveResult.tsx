@@ -13,6 +13,8 @@ type Props = {
   next: ReserveNext
   digits: number
   isFree: boolean
+  /** settings.show_folio */
+  showFolio: boolean
   onClose: () => void
 }
 
@@ -32,7 +34,7 @@ const chip = 'rounded-full bg-neutral-100 px-2.5 py-0.5 text-sm font-bold tabula
 const cta = 'block rounded-xl border-2 px-4 py-3 text-center text-base font-bold uppercase'
 
 /** Resultado del apartado: apartados, reemplazados, rechazados, total y siguiente paso. */
-export function ReserveResult({ result, next, digits, isFree, onClose }: Props) {
+export function ReserveResult({ result, next, digits, isFree, showFolio, onClose }: Props) {
   const fmt = (n: number) => formatNumber(n, digits)
   const count = result.ok.length + result.replaced.length
 
@@ -96,7 +98,7 @@ export function ReserveResult({ result, next, digits, isFree, onClose }: Props) 
 
       <div className="rounded-xl bg-brand-soft px-3 py-2 text-center">
         <p className="text-base font-bold uppercase">{priceLine(count, result.total, isFree)}</p>
-        {result.folio ? <p className="text-sm font-semibold">Folio: {result.folio}</p> : null}
+        {showFolio && result.folio ? <p className="text-sm font-semibold">Folio: {result.folio}</p> : null}
       </div>
 
       {next.kind === 'whatsapp' ? (

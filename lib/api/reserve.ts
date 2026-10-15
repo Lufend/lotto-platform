@@ -1,7 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
-import { rpcErrorCode } from '@/lib/api/errors'
-import { fail, json, resolveRaffle } from '@/lib/api/read-common'
+import { logApiError } from '@/lib/api/errors'
+import { fail, failRpc, json, resolveRaffle } from '@/lib/api/read-common'
 import { formatReservedAt } from '@/lib/domain/dates'
 import { formatPhone, normalizePhone, waLink } from '@/lib/domain/phone'
 import { buildReservationMessage, type ReserveResult } from '@/lib/domain/reservation-message'
@@ -41,13 +41,8 @@ function siteOrigin(req: Request): string {
 }
 
 function reservedAtLabel(now: Date, timeZone: string | null): string | null {
-  if (!timeZone) return null
-  try {
-    return formatReservedAt(now, timeZone)
-  } catch {
-    // Zona IANA inválida en settings (RangeError): se omite la fecha, el apartado sigue.
-    return null
-  }
+  // formatReservedAt nunca lanza (zona inválida → CDMX); parseSettings ya filtra zonas inválidas.
+  return timeZone ? formatReservedAt(now, timeZone) : null
 }
 
 function nextStep(input: {
@@ -90,7 +85,8 @@ export async function handleReserve(req: Request): Promise<Response> {
   let resolved: Awaited<ReturnType<typeof resolveRaffle>>
   try {
     resolved = await resolveRaffle(req, body.raffleId)
-  } catch {
+  } catch (err) {
+    logApiError('reserve', err)
     return fail('internal')
   }
   if (resolved instanceof Response) return resolved
@@ -124,7 +120,7 @@ export async function handleReserve(req: Request): Promise<Response> {
   const call = () => db.rpc('reserve_tickets', { p_payload: payload, p_client_ip: clientIp(req) })
   let { data, error } = await call()
   if (error && RETRYABLE.has(String(error.code))) ({ data, error } = await call())
-  if (error) return fail(rpcErrorCode(error))
+  if (error) return failRpc('reserve', error)
   const result = data as ReserveResult
   // Nada apartado (todo rechazado): sin folio ni siguiente paso; la UI muestra los rechazados.
   const first = result.ok[0] ?? result.replaced[0]?.replacement
@@ -134,7 +130,8 @@ export async function handleReserve(req: Request): Promise<Response> {
   let config: Awaited<typeof extras>
   try {
     config = await extras
-  } catch {
+  } catch (err) {
+    logApiError('reserve', err)
     return fail('internal')
   }
   const [{ settings, templates }, packages, tenant, extraRow] = config
@@ -151,7 +148,8 @@ export async function handleReserve(req: Request): Promise<Response> {
         raffleName: raffle.name,
         digits: raffle.digits,
         showFolio: settings.show_folio,
-        result,
+        // include_previous_unpaid=false → el mensaje no lista boletos previos sin pagar.
+        result: settings.include_previous_unpaid ? result : { ...result, previous_unpaid: [] },
         fullName: `${name} ${lastName}`,
         phone: formatPhone(phone, settings.phone_format),
         sign: raffle.is_sign ? body.sign : null,

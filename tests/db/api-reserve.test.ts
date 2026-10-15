@@ -149,6 +149,22 @@ describe('API de apartado', () => {
     expect(decodeURIComponent((await res.json()).next.url)).toContain('(hora CDMX)')
   })
 
+  test('include_previous_unpaid false → el mensaje no lista boletos previos', async () => {
+    const r = await tenant()
+    const p = phone()
+    const first = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, phone: p, numbers: [20] })))
+    expect(first.status).toBe(200)
+    // Con el default (true) el segundo apartado sí lista el previo.
+    const withPrev = await (await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, phone: p, numbers: [21] })))).json()
+    expect(withPrev.result.previous_unpaid.length).toBeGreaterThan(0)
+    expect(decodeURIComponent(withPrev.next.url)).toContain('apartados no pagados')
+    await sql`update tenants set settings = settings || ${sql.json({ include_previous_unpaid: false })} where id = ${r.tenantId}`
+    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, phone: p, numbers: [22] })))
+    const { result, next } = await res.json()
+    expect(result.previous_unpaid.length).toBeGreaterThan(0)
+    expect(decodeURIComponent(next.url)).not.toContain('apartados no pagados')
+  })
+
   test('rifa vencida → 409 closed', async () => {
     const r = await tenant()
     await sql`update raffles set date_mode = 'DATE', draw_date = now() - interval '1 day' where id = ${r.raffleId}`

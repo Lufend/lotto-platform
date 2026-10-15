@@ -4,6 +4,7 @@ import { WhatsAppIcon } from '../Icons'
 import { PrizeCarousel } from './PrizeCarousel'
 import { PriceTable } from './PriceTable'
 import { PrizeHtml } from './PrizeHtml'
+import { httpsUrlOrNull } from '@/lib/domain/url-params'
 
 const TZ = 'America/Mexico_City'
 
@@ -28,7 +29,7 @@ export function RaffleInfo({
   whatsappChannelUrl: string | null
 }) {
   const date = raffle.date_mode === 'SOLD_OUT' ? 'AL AGOTARSE LOS BOLETOS' : drawDateLabel(raffle.draw_date)
-  const channel = whatsappChannelUrl && /^https:\/\//i.test(whatsappChannelUrl) ? whatsappChannelUrl : null
+  const channel = httpsUrlOrNull(whatsappChannelUrl)
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1 text-center">

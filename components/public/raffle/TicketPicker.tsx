@@ -32,6 +32,8 @@ type Props = {
   raffle: PickerRaffle
   packages: PricePackage[]
   showOpportunitiesInMachine: boolean
+  /** settings.show_folio: el folio solo se muestra en el resultado si el cliente lo habilita. */
+  showFolio: boolean
   source: 't' | 'f' | 'n' | 'v' | null
   /** Estados del select del apartado (los del cliente o, si no tiene, todos). */
   allowedStates: readonly string[]
@@ -40,7 +42,7 @@ type Props = {
 const GONE = 'Algunos números ya no están disponibles'
 
 /** Isla cliente de la lista: signo, buscador, maquinita, cuadrícula y barra de selección. */
-export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, source, allowedStates }: Props) {
+export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, showFolio, source, allowedStates }: Props) {
   const [sign, setSign] = useState(raffle.is_sign ? 1 : 0)
   const [selection, setSelection] = useState<Selection>([])
   const [notice, setNotice] = useState<string | null>(null)
@@ -187,6 +189,7 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sou
           sign={sign}
           allowedStates={allowedStates}
           source={source}
+          showFolio={showFolio}
           onClose={onReserveClose}
         />
       ) : null}

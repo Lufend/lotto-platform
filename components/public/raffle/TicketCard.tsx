@@ -26,7 +26,7 @@ export type TicketFlags = {
   timeZone: string
 }
 
-/** Un renglón de `GET /api/tickets` (titular ya enmascarado por la BD). */
+/** Un renglón de `POST /api/tickets` (titular ya enmascarado por la BD). */
 export type TicketItem = {
   number: number
   sign: number

@@ -101,7 +101,7 @@ test('verificador: buscar por teléfono, subir comprobante → EN REVISIÓN; bol
   test.setTimeout(90_000)
   const size = statSync(FIXTURE).size
   expect(size).toBeGreaterThan(2_000_000)
-  expect(size).toBeLessThan(10 * 1024 * 1024)
+  expect(size).toBeLessThan(10 * 1024 * 1024) // el navegador lo comprime a ≤ 2 MB (máx 4 MB al subir)
 
   const n = await freeNumber()
   const fmt = String(n).padStart(raffle.digits, '0')
@@ -146,7 +146,9 @@ test('verificador: número sin boleto, dato inválido y boleto disponible', asyn
   const n = await freeNumber()
   await page.goto(`/D001-verificador?q=${n}`)
   await expect(page.getByLabel('Teléfono o número de boleto')).toHaveValue(String(n))
-  await expect(page.getByText('No encontramos boletos con ese dato.')).toBeVisible()
+  await expect(
+    page.getByText('No encontramos boletos con ese dato. Si no pagaste a tiempo, tus boletos pudieron liberarse.'),
+  ).toBeVisible()
 
   let calls = 0
   page.on('request', (r) => {
@@ -167,4 +169,51 @@ test('verificador: número sin boleto, dato inválido y boleto disponible', asyn
   await page.getByRole('button', { name: 'VER BOLETO' }).click()
   await expect(page).toHaveURL(`/D001-boleto?n=${n}`)
   await expect(page.getByText('Este boleto está disponible')).toBeVisible()
+})
+
+test('verificador: el cargador no conserva el archivo entre búsquedas; teléfono nunca en la URL', async ({ page, request }) => {
+  test.setTimeout(90_000)
+  // Boleto nuevo sin comprobante para que vuelva a aparecer el cargador.
+  const n = await freeNumber()
+  const res = await request.post('/api/reserve', {
+    data: {
+      raffleId: raffle.id, phone: PHONE, name: 'Prueba', lastName: 'E2E', state: 'TAMAULIPAS',
+      numbers: [n], sign: null, source: null, idempotencyKey: crypto.randomUUID(),
+    },
+  })
+  expect(res.status()).toBe(200)
+
+  const ticketCalls: { method: string; url: string }[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/tickets')) ticketCalls.push({ method: r.method(), url: r.url() })
+  })
+
+  // ?q=<teléfono> se ignora: no se prellena ni se busca.
+  await page.goto(`/D001-verificador?q=${PHONE}`)
+  await expect(page.getByLabel('Teléfono o número de boleto')).toHaveValue('')
+
+  const input = page.getByLabel('Teléfono o número de boleto')
+  const uploader = page.getByRole('region', { name: 'Subir comprobante de pago' })
+  await input.fill(PHONE)
+  await page.getByRole('button', { name: 'BUSCAR' }).click()
+  await expect(uploader).toBeVisible()
+  await uploader.getByLabel('Comprobante (imagen o PDF)').setInputFiles(FIXTURE)
+  await expect(uploader.getByText('comprobante.jpg')).toBeVisible()
+
+  await input.fill(String(n))
+  await page.getByRole('button', { name: 'BUSCAR' }).click()
+  await expect(page.getByRole('article', { name: `Boleto ${String(n).padStart(raffle.digits, '0')}` })).toBeVisible()
+  await expect(uploader).toHaveCount(0)
+
+  await input.fill(PHONE)
+  await page.getByRole('button', { name: 'BUSCAR' }).click()
+  await expect(uploader).toBeVisible()
+  await expect(uploader.getByText('Ningún archivo seleccionado')).toBeVisible()
+  await expect(uploader.getByRole('button', { name: 'SUBIR COMPROBANTE' })).toBeDisabled()
+
+  expect(ticketCalls.length).toBeGreaterThanOrEqual(3)
+  for (const c of ticketCalls) {
+    expect(c.method).toBe('POST')
+    expect(c.url).not.toContain(PHONE)
+  }
 })

@@ -21,10 +21,14 @@ function classify(raw: string): Query | null {
 }
 
 async function fetchTickets(raffleId: string, q: string, cursor: number | null): Promise<Fetched> {
-  const params = new URLSearchParams({ raffleId, q })
-  if (cursor !== null) params.set('cursor', String(cursor))
   try {
-    const res = await fetch(`/api/tickets?${params}`, { cache: 'no-store' })
+    // POST: q puede ser un teléfono y no debe quedar en la URL.
+    const res = await fetch('/api/tickets', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ raffleId, q, cursor }),
+      cache: 'no-store',
+    })
     const body = (await res.json().catch(() => ({}))) as Partial<Page> & { message?: unknown }
     if (!res.ok) return { ok: false, message: typeof body.message === 'string' ? body.message : MESSAGES.internal }
     return { ok: true, page: { items: body.items ?? [], next_cursor: body.next_cursor ?? null } }
@@ -47,6 +51,11 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
   const [notice, setNotice] = useState<string | null>(null)
   // Solo la búsqueda más reciente puede escribir resultados.
   const seq = useRef(0)
+  // Búsqueda vigente (para que una subida terminada no relance una búsqueda distinta).
+  const currentQuery = useRef<Query | null>(null)
+  useEffect(() => {
+    currentQuery.current = query
+  }, [query])
 
   const run = useCallback(
     async (q: Query) => {
@@ -164,16 +173,23 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
       ) : null}
 
       {items && items.length === 0 && !loading ? (
-        <p className="text-center text-sm font-semibold">No encontramos boletos con ese dato.</p>
+        <p className="text-center text-sm font-semibold">
+          No encontramos boletos con ese dato. Si no pagaste a tiempo, tus boletos pudieron liberarse.
+        </p>
       ) : null}
 
       {showUploader && query ? (
         <ProofUploader
+          // key: cada búsqueda monta un cargador nuevo (sin archivo ni estado de la anterior).
+          key={query.q}
           raffleId={raffle.id}
           phone={query.q}
           onUploaded={() => {
+            const started = query
+            const now = currentQuery.current
+            if (!now || now.kind !== started.kind || now.q !== started.q) return
             setNotice('Comprobante recibido, lo revisaremos pronto.')
-            void run(query)
+            void run(started)
           }}
         />
       ) : null}

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { getTenant } from '@/lib/tenant'
-import { getTenantConfig, listPublicRaffles } from '@/lib/public-data'
+import { getTenantConfig, listPublicRaffles, pickCurrentRaffle } from '@/lib/public-data'
 import { Logo } from './Logo'
 import { CheckIcon } from './Icons'
 
@@ -10,8 +10,8 @@ const linkClass = 'flex-1 text-xs font-bold uppercase leading-tight text-white'
 export async function Header() {
   const tenant = await getTenant()
   const [config, raffles] = await Promise.all([getTenantConfig(tenant.id), listPublicRaffles(tenant.id)])
-  const latest = raffles[0]
-  const showProof = Boolean(latest) && config.settings.proof_upload_enabled
+  const latest = pickCurrentRaffle(raffles)
+  const showProof = latest !== null && config.settings.proof_upload_enabled
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b-4 border-brand bg-[#1f1f1f]">
       <div className="mx-auto flex h-16 w-full max-w-[520px] items-center gap-3 px-4">
@@ -31,7 +31,7 @@ export async function Header() {
           ) : null}
         </Link>
         <div className={`${linkClass} text-right`}>
-          {showProof ? <Link href={`/${latest.code}-verificador`}>SUBE TU PAGO</Link> : null}
+          {showProof && latest ? <Link href={`/${latest.code}-verificador`}>SUBE TU PAGO</Link> : null}
         </div>
       </div>
     </header>

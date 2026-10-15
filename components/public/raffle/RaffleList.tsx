@@ -32,6 +32,7 @@ export async function RaffleList({ raffle, source = null }: { raffle: PublicRaff
         raffle={picker}
         packages={packages}
         showOpportunitiesInMachine={config.settings.show_opportunities_in_machine}
+        showFolio={config.settings.show_folio}
         source={source}
         allowedStates={tenant.allowed_states?.length ? tenant.allowed_states : MX_STATES}
       />

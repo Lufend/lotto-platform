@@ -23,8 +23,13 @@ export function TicketDownload({ raffle, flags, number }: Props) {
   useEffect(() => {
     if (!inRange) return
     const ctrl = new AbortController()
-    const params = new URLSearchParams({ raffleId: raffle.id, q: String(number) })
-    fetch(`/api/tickets?${params}`, { cache: 'no-store', signal: ctrl.signal })
+    fetch('/api/tickets', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ raffleId: raffle.id, q: String(number) }),
+      cache: 'no-store',
+      signal: ctrl.signal,
+    })
       .then(async (res) => {
         const body = (await res.json().catch(() => ({}))) as { items?: TicketItem[]; message?: unknown }
         if (!res.ok) {
