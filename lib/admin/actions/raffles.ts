@@ -1,6 +1,6 @@
 'use server'
 
-import { refresh, revalidateTag } from 'next/cache'
+import { refresh } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireMember } from '@/lib/admin/session'
 import { createServerSupabase } from '@/lib/supabase/server'
@@ -8,6 +8,7 @@ import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import { RPC_FIELD_MESSAGES, SHAPE_FIELDS, fieldErrors, raffleSchema, type RaffleField } from '@/lib/admin/schemas'
 import { raffleSellerIds } from '@/lib/admin/raffles'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
+import { invalidateTenantPublicData } from '@/lib/admin/cache'
 
 export type FieldErrors = Partial<Record<RaffleField, string>>
 
@@ -53,7 +54,7 @@ export async function saveRaffle(input: unknown): Promise<SaveRaffleResult> {
     return rpcFailure('admin_upsert_raffle', error ?? { message: 'sin id' })
   }
   const savedId = data
-  revalidateTag(`tenant:${member.tenantId}`, 'max')
+  invalidateTenantPublicData(member.tenantId)
 
   let sellersError: string | null = null
   try {
