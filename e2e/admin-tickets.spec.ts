@@ -86,6 +86,8 @@ test.describe('admin', () => {
     await dlg.getByLabel('Estado').selectOption(state)
     await dlg.getByRole('button', { name: 'Apartar' }).click()
     await expect(dlg.getByText('Apartados (3)')).toBeVisible()
+    await expect(dlg.getByText('Rechazados por ocupados (0)')).toBeVisible()
+    await expect(dlg.getByText('Los números ocupados se rechazan; no se reemplazan.')).toBeVisible()
     await expect(dlg.getByText(`${pad(nums[0])}, ${pad(nums[1])}, ${pad(nums[2])}`)).toBeVisible()
     const wa = dlg.getByRole('link', { name: /WhatsApp/ })
     await expect(wa).toHaveAttribute('href', new RegExp(`^https://api\\.whatsapp\\.com/send\\?phone=\\d*${PHONE}&text=.+`))
@@ -153,21 +155,23 @@ test.describe('admin', () => {
     expect(lines).toHaveLength(2)
     expect(lines[1]).toMatch(new RegExp(`^${pad(nums[0])},,Pagado,PRUEBA,BOLETOS,${PHONE},`))
 
-    // Importar CSV: vista previa con errores por línea, luego resumen.
+    // Importar CSV: vista previa con errores por línea, luego resumen. El número ya ocupado (nums[0]) se rechaza, no se reemplaza.
     await page.getByRole('button', { name: 'Importar CSV' }).click()
     const imp = page.getByRole('dialog', { name: 'Importar CSV' })
     await imp.getByLabel('Archivo CSV').setInputFiles({
       name: 'boletos.csv',
       mimeType: 'text/csv',
-      buffer: Buffer.from(`﻿numero,telefono,nombre,apellido,estado_mx,pagado\r\n${nums[3]},${PHONE},Prueba,Boletos,${state},si\r\nabc,${PHONE},X,,,no\r\n`),
+      buffer: Buffer.from(`﻿numero,telefono,nombre,apellido,estado_mx,pagado\r\n${nums[3]},${PHONE},Prueba,Boletos,${state},si\r\n${nums[0]},${PHONE},Prueba,Boletos,${state},si\r\nabc,${PHONE},X,,,no\r\n`),
     })
-    await expect(imp.getByText('Línea 3: Número inválido: «abc».')).toBeVisible()
-    await imp.getByRole('button', { name: 'Importar 1 fila' }).click()
+    await expect(imp.getByText('Línea 4: Número inválido: «abc».')).toBeVisible()
+    await imp.getByRole('button', { name: 'Importar 2 filas' }).click()
     const summary = imp.getByRole('status', { name: 'Resumen de la importación' })
     await expect(summary).toBeVisible()
-    for (const [label, n] of [['Apartados', '1'], ['Pagados', '1'], ['Errores', '0']]) {
+    for (const [label, n] of [['Apartados', '1'], ['Rechazados', '1'], ['Pagados', '1'], ['Errores', '0']]) {
       await expect(summary.locator('div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd')).toHaveText(n)
     }
+    await expect(imp.getByText(`Rechazados (ocupados): ${pad(nums[0])}`)).toBeVisible()
+    await expect(summary.getByText('Reemplazados')).toHaveCount(0)
     await imp.getByRole('button', { name: 'Listo' }).click()
     await expect(rowBoxes(page)).toHaveCount(2)
   })

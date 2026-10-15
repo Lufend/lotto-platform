@@ -81,6 +81,15 @@ describe('reserve_tickets', () => {
     expect(n).toBe(1)
   })
 
+  test('no_replace en el payload público se ignora: sigue reemplazando tomados', async () => {
+    const own = await tenant()
+    await reserve(payload({ tenant_id: own.tenantId, raffle_id: own.raffleId, numbers: [30] }))
+    const r = await reserve(payload({ tenant_id: own.tenantId, raffle_id: own.raffleId, numbers: [30], no_replace: true }))
+    expect(r.rejected).toEqual([])
+    expect(r.replaced).toHaveLength(1)
+    expect(r.replaced[0].original).toBe(30)
+  })
+
   test('reemplaza tomados cuando replace_taken_numbers', async () => {
     const own = await tenant()
     await reserve(payload({ tenant_id: own.tenantId, raffle_id: own.raffleId, numbers: [20] }))

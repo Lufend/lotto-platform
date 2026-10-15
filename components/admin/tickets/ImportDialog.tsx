@@ -46,7 +46,7 @@ export function ImportDialog({ raffle, onClose }: { raffle: RaffleInfo; onClose:
     if (!parsed?.rows.length) return
     // Ordenadas por teléfono: los apartados de un mismo cliente quedan en el mismo bloque.
     const rows = [...parsed.rows].sort((a, b) => a.phone.localeCompare(b.phone) || a.sign - b.sign || a.number - b.number)
-    const total: ImportSummary = { reserved: 0, replaced: [], rejected: [], paid: 0, errors: [] }
+    const total: ImportSummary = { reserved: 0, rejected: [], paid: 0, errors: [] }
     setError(null)
     start(async () => {
       for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {
@@ -67,7 +67,6 @@ export function ImportDialog({ raffle, onClose }: { raffle: RaffleInfo; onClose:
             continue
           }
           total.reserved += res.summary.reserved
-          total.replaced.push(...res.summary.replaced)
           total.rejected.push(...res.summary.rejected)
           total.paid += res.summary.paid
           total.errors.push(...res.summary.errors)
@@ -105,7 +104,7 @@ export function ImportDialog({ raffle, onClose }: { raffle: RaffleInfo; onClose:
                 <li>
                   <b>signo</b>: número 1–12 o nombre (solo rifas por signo). <b>pagado</b>: si/no, 1/0, true/false.
                 </li>
-                <li>Cada teléfono queda como un apartado. Si un número ya está ocupado puede reemplazarse por otro libre.</li>
+                <li>Cada teléfono queda como un apartado. Los números ocupados se rechazan; no se reemplazan.</li>
               </ul>
             </div>
             <div className="space-y-1.5">
@@ -211,14 +210,13 @@ function Preview({ parsed, digits, fileName }: { parsed: { rows: ImportRow[]; er
 function SummaryView({ summary, digits }: { summary: ImportSummary; digits: number }) {
   const stats = [
     ['Apartados', summary.reserved],
-    ['Reemplazados', summary.replaced.length],
     ['Rechazados', summary.rejected.length],
     ['Pagados', summary.paid],
     ['Errores', summary.errors.length],
   ] as const
   return (
     <div className="grid gap-3 text-sm" role="status" aria-label="Resumen de la importación">
-      <dl className="grid grid-cols-5 gap-2">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {stats.map(([label, n]) => (
           <div key={label} className="rounded-lg border border-neutral-200 bg-white p-2 text-center">
             <dt className="text-xs text-neutral-500">{label}</dt>
@@ -226,17 +224,6 @@ function SummaryView({ summary, digits }: { summary: ImportSummary; digits: numb
           </div>
         ))}
       </dl>
-      {summary.replaced.length ? (
-        <p className="text-xs text-neutral-700">
-          Reemplazados:{' '}
-          <span className="font-mono">
-            {summary.replaced
-              .slice(0, 50)
-              .map((r) => `${formatNumber(r.original, digits)} → ${formatNumber(r.replacement, digits)}`)
-              .join(', ')}
-          </span>
-        </p>
-      ) : null}
       {summary.rejected.length ? (
         <p className="text-xs text-neutral-700">
           Rechazados (ocupados): <span className="font-mono">{summary.rejected.slice(0, 50).map((n) => formatNumber(n, digits)).join(', ')}</span>

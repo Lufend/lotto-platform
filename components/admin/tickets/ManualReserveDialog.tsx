@@ -86,7 +86,8 @@ export function ManualReserveDialog({
           <DialogTitle>Apartado manual</DialogTitle>
           <DialogDescription>
             Rifa {raffle.code}. Números del {formatNumber(raffle.start_from, raffle.digits)} al{' '}
-            {formatNumber(raffle.start_from + raffle.total_tickets - 1, raffle.digits)}.
+            {formatNumber(raffle.start_from + raffle.total_tickets - 1, raffle.digits)}. Los números ocupados se rechazan; no se
+            reemplazan.
           </DialogDescription>
         </DialogHeader>
 
@@ -157,7 +158,7 @@ function ResultView({
   onAgain: () => void
   onClose: () => void
 }) {
-  const nothing = result.ok.length + result.replaced.length === 0
+  const nothing = result.ok.length === 0
   return (
     <div className="grid gap-3" role="status">
       <p className={`rounded-lg px-3 py-2 text-sm font-medium ${nothing ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800'}`}>
@@ -169,15 +170,7 @@ function ResultView({
           <dd className="font-mono text-neutral-700">{result.ok.length ? list(result.ok, digits) : '—'}</dd>
         </div>
         <div>
-          <dt className="font-medium">Reemplazados ({result.replaced.length})</dt>
-          <dd className="font-mono text-neutral-700">
-            {result.replaced.length
-              ? result.replaced.map((r) => `${formatNumber(r.original, digits)} → ${formatNumber(r.replacement, digits)}`).join(', ')
-              : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt className="font-medium">Rechazados ({result.rejected.length})</dt>
+          <dt className="font-medium">Rechazados por ocupados ({result.rejected.length})</dt>
           <dd className="font-mono text-neutral-700">{result.rejected.length ? list(result.rejected, digits) : '—'}</dd>
         </div>
       </dl>

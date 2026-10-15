@@ -181,7 +181,10 @@ function reservePayload(raffle: TicketsRaffle, c: Contact, numbers: number[], si
   }
 }
 
-/** Aparta números a nombre de un cliente (`admin_manual_reserve`, sin límites de uso). Solo admin. */
+/**
+ * Aparta números a nombre de un cliente (`admin_manual_reserve`, sin límites de uso). Solo admin.
+ * El panel nunca reemplaza números ocupados (0018): quedan en `rejected`.
+ */
 export async function manualReserve(input: ManualReserveInput): Promise<ManualReserveResult> {
   const ctx = await context(input?.raffleId, ADMIN)
   if ('error' in ctx) return { ok: false, error: ctx.error }
@@ -239,7 +242,6 @@ export type ImportRowInput = {
 
 export type ImportSummary = {
   reserved: number
-  replaced: { original: number; replacement: number }[]
   rejected: number[]
   paid: number
   errors: string[]
@@ -267,8 +269,9 @@ const tail = (phone: string) => `…${phone.slice(-4)}`
 
 /**
  * Importa un bloque de filas (≤ 500): agrupa por teléfono y signo → `admin_manual_reserve` (en partes de
- * `max_per_reservation`), luego `admin_mark_paid` de los números con `paid` que quedaron apartados tal cual
- * (los reemplazos no se marcan pagados). Solo admin. `last` = último bloque (refresca la tabla).
+ * `max_per_reservation`), luego `admin_mark_paid` de los números con `paid` que quedaron apartados
+ * (el panel nunca reemplaza: los ocupados vuelven en `rejected`). Solo admin. `last` = último bloque
+ * (refresca la tabla).
  */
 export async function importTickets(raffleId: string, rows: ImportRowInput[], last = true): Promise<ImportResult> {
   const ctx = await context(raffleId, ADMIN)
@@ -276,7 +279,7 @@ export async function importTickets(raffleId: string, rows: ImportRowInput[], la
   const parsed = importSchema.safeParse(rows)
   if (!parsed.success) return { ok: false, error: MESSAGES.invalid_input }
   const { raffle, member } = ctx
-  const summary: ImportSummary = { reserved: 0, replaced: [], rejected: [], paid: 0, errors: [] }
+  const summary: ImportSummary = { reserved: 0, rejected: [], paid: 0, errors: [] }
 
   const groups = new Map<string, { contact: Contact; sign: number; rows: ImportRowInput[] }>()
   for (const r of parsed.data) {
@@ -309,7 +312,6 @@ export async function importTickets(raffleId: string, rows: ImportRowInput[], la
       const res = data as ReserveResult
       const ok = new Set(res.ok)
       summary.reserved += res.ok.length
-      summary.replaced.push(...res.replaced)
       summary.rejected.push(...res.rejected)
       for (const r of part) if (r.paid && ok.has(r.number)) toPay.push({ number: r.number, sign: raffle.is_sign ? g.sign : 0 })
     }

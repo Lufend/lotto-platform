@@ -1,3 +1,4 @@
+import { connection } from 'next/server'
 import { getMember } from '@/lib/admin/session'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { logApiError } from '@/lib/api/errors'
@@ -15,6 +16,8 @@ const text = (body: string, status: number) =>
  * páginas de `admin_list_tickets` (200 por llamada) y las va enviando conforme llegan.
  */
 export async function GET(req: Request): Promise<Response> {
+  // Siempre por request (sesión): fuera del try para que el corte del prerender no se registre como error.
+  await connection()
   let member: Awaited<ReturnType<typeof getMember>>
   try {
     member = await getMember()

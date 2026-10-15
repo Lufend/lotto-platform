@@ -97,7 +97,8 @@ describe('admin_mark_paid', () => {
       const [{ n: again }] = await tx`select admin_mark_paid(${a.raffleId}, ${J(items(1, 2))}) as n`
       await asOwner(tx)
       const tk = await tx`select number, status, paid_at from tickets where raffle_id = ${a.raffleId} and number in (1, 2) order by number`
-      const audit = await tx`select * from audit_log where tenant_id = ${a.tenantId} and action = 'mark_paid' order by created_at`
+      // Ambas llamadas van en la misma transacción (mismo now()): se desempata por count.
+      const audit = await tx`select * from audit_log where tenant_id = ${a.tenantId} and action = 'mark_paid' order by created_at, (data->>'count')::int desc`
       return { n, again, tk, audit }
     })
     expect(r.n).toBe(2)
@@ -261,6 +262,24 @@ describe('admin_manual_reserve', () => {
     delete p.tenant_id
     const res = await asUser(adminA.id, async (tx) => (await tx`select admin_manual_reserve(${J(p)}) as res`)[0].res)
     expect(res.ok).toEqual([42])
+  })
+
+  test('nunca reemplaza: tomados → rejected aunque replace_taken_numbers sea true (y no_replace:false del cliente se ignora)', async () => {
+    await mk(a, { numbers: [60] })
+    const [{ s }] = await sql`select settings->'replace_taken_numbers' as s from tenants where id = ${a.tenantId}`
+    expect(s === null || s === true).toBe(true)
+    const res = await asUser(adminA.id, async (tx) =>
+      (await tx`select admin_manual_reserve(${J(payload({ numbers: [60, 61], no_replace: false }))}) as res`)[0].res)
+    expect(res.ok).toEqual([61])
+    expect(res.replaced).toEqual([])
+    expect(res.rejected).toEqual([60])
+    expect(res.total).toBe(59)
+  })
+
+  test('todos tomados → nada apartado, sin reserva', async () => {
+    await mk(a, { numbers: [62] })
+    const res = await asUser(adminA.id, async (tx) => (await tx`select admin_manual_reserve(${J(payload({ numbers: [62] }))}) as res`)[0].res)
+    expect(res).toMatchObject({ reservation_id: null, ok: [], replaced: [], rejected: [62] })
   })
 
   test('tenant_id distinto al de la rifa → forbidden; admin de otro tenant → forbidden', async () => {
