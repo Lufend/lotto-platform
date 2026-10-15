@@ -47,7 +47,7 @@ async function saveSection(
       return { ok: false, error: MESSAGES.internal }
     }
     if (code === 'invalid_input' && field) {
-      return { ok: false, error: INVALID, fieldErrors: { [field]: TENANT_RPC_FIELD_MESSAGES[field] ?? MESSAGES.invalid_input } }
+      return { ok: false, error: INVALID, fieldErrors: { [field]: (Object.hasOwn(TENANT_RPC_FIELD_MESSAGES, field) && TENANT_RPC_FIELD_MESSAGES[field]) || MESSAGES.invalid_input } }
     }
     return { ok: false, error: MESSAGES[code] }
   }
