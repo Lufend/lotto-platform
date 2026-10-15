@@ -17,6 +17,7 @@
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
+    "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.14.19",
     "browser-image-compression": "^2.0.2",
     "class-variance-authority": "^0.7.1",

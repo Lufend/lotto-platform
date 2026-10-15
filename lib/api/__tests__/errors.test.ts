@@ -48,4 +48,7 @@ test('mensajes del panel', () => {
   expect(MESSAGES.raffle_has_tickets).toBe('No se puede cambiar: la rifa ya tiene boletos.')
   expect(MESSAGES.forbidden).toBe('No tienes permiso para hacer esto.')
   expect(errorResponse('forbidden').status).toBe(403)
+  expect(MESSAGES.ticket_paid).toBe('Hay boletos pagados en la selección; no se pueden liberar.')
+  expect(rpcErrorCode({ message: 'ticket_paid' })).toBe('ticket_paid')
+  expect(errorResponse('ticket_paid').status).toBe(409)
 })

@@ -2,13 +2,12 @@ import 'server-only'
 import { z } from 'zod'
 import { logApiError } from '@/lib/api/errors'
 import { fail, failRpc, json, resolveRaffle } from '@/lib/api/read-common'
-import { formatReservedAt } from '@/lib/domain/dates'
-import { formatPhone, normalizePhone, waLink } from '@/lib/domain/phone'
-import { buildReservationMessage, type ReserveResult } from '@/lib/domain/reservation-message'
-import { getPricePackages, getTenantConfig, type PublicRaffle } from '@/lib/public-data'
+import { normalizePhone } from '@/lib/domain/phone'
+import type { ReserveResult } from '@/lib/domain/reservation-message'
+import type { PublicRaffle } from '@/lib/public-data'
+import { loadReservationMessageContext, reservationWhatsAppUrl, siteOrigin } from '@/lib/reservation-whatsapp'
 import { clientIp, tenantIdFrom } from '@/lib/request'
 import { createServiceClient } from '@/lib/supabase/service'
-import { loadPublicTenant } from '@/lib/tenant'
 import type { TenantSettings } from '@/lib/tenant-settings'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -30,20 +29,6 @@ export type ReserveBody = z.infer<typeof BodySchema>
 export type ReserveNext = { kind: 'whatsapp'; url: string } | { kind: 'redirect'; url: string } | null
 
 const RETRYABLE = new Set(['40P01', '40001'])
-
-/** Base pública del sitio a partir de la request (Host; si no, el host de la URL). */
-function siteOrigin(req: Request): string {
-  const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim()
-  const scheme = proto === 'http' || proto === 'https' ? proto : 'https'
-  const rawHost = req.headers.get('host')?.trim()
-  const host = rawHost && /^[a-z0-9.\-:[\]]+$/i.test(rawHost) ? rawHost : new URL(req.url).host
-  return `${scheme}://${host.toLowerCase()}`
-}
-
-function reservedAtLabel(now: Date, timeZone: string | null): string | null {
-  // formatReservedAt nunca lanza (zona inválida → CDMX); parseSettings ya filtra zonas inválidas.
-  return timeZone ? formatReservedAt(now, timeZone) : null
-}
 
 function nextStep(input: {
   raffle: PublicRaffle
@@ -108,12 +93,7 @@ export async function handleReserve(req: Request): Promise<Response> {
   }
 
   // Lecturas para armar el mensaje, en paralelo con la RPC.
-  const extras = Promise.all([
-    getTenantConfig(tenantId),
-    getPricePackages(raffle.id),
-    loadPublicTenant(tenantId),
-    createServiceClient().from('raffles').select('extra_message').eq('id', raffle.id).eq('tenant_id', tenantId).maybeSingle(),
-  ])
+  const extras = loadReservationMessageContext(tenantId, raffle.id)
   extras.catch(() => {}) // evita rechazo no manejado si la RPC falla primero
 
   const db = createServiceClient()
@@ -127,39 +107,29 @@ export async function handleReserve(req: Request): Promise<Response> {
   if (first === undefined || result.folio === null) return json({ result, next: null })
   const folio = result.folio
 
-  let config: Awaited<typeof extras>
+  let ctx: Awaited<typeof extras>
   try {
-    config = await extras
+    ctx = await extras
   } catch (err) {
     logApiError('reserve', err)
     return fail('internal')
   }
-  const [{ settings, templates }, packages, tenant, extraRow] = config
-  const extraMessage = (extraRow.data as { extra_message: string | null } | null)?.extra_message ?? ''
 
   const next = nextStep({
     raffle,
-    settings,
+    settings: ctx.settings,
     first,
     folio,
-    waUrl: () => {
-      const message = buildReservationMessage({
-        template: templates.reservation,
-        raffleName: raffle.name,
-        digits: raffle.digits,
-        showFolio: settings.show_folio,
-        // include_previous_unpaid=false → el mensaje no lista boletos previos sin pagar.
-        result: settings.include_previous_unpaid ? result : { ...result, previous_unpaid: [] },
+    waUrl: () =>
+      reservationWhatsAppUrl(ctx, {
+        raffle,
+        result,
         fullName: `${name} ${lastName}`,
-        phone: formatPhone(phone, settings.phone_format),
-        sign: raffle.is_sign ? body.sign : null,
-        packages,
-        paymentsUrl: `${siteOrigin(req)}/pagos`,
-        extraMessage,
-        reservedAtLabel: reservedAtLabel(new Date(), settings.reservation_date_timezone),
-      })
-      return waLink(result.seller_phone, tenant.phone_country_code, message)
-    },
+        phone,
+        sign: body.sign,
+        paymentsUrl: `${siteOrigin(req.headers, new URL(req.url).host)}/pagos`,
+        to: result.seller_phone,
+      }),
   })
   return json({ result, next })
 }

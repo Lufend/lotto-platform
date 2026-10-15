@@ -5,7 +5,7 @@ export { MESSAGES, type RpcErrorCode }
 const STATUS: Record<RpcErrorCode, number> = {
   invalid_input: 400, blocked: 403, not_found: 404, closed: 409, file_too_large: 413,
   unsupported_type: 415, no_reserved_tickets: 422, rate_limited: 429, internal: 500,
-  forbidden: 403, raffle_has_tickets: 409,
+  forbidden: 403, raffle_has_tickets: 409, ticket_paid: 409,
 }
 
 const KNOWN = new Set<string>(Object.keys(MESSAGES).filter((k) => k !== 'internal'))
