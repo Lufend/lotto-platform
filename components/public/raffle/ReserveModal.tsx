@@ -69,10 +69,12 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
   const blocked = known?.blocked === true
   const unpaid = unpaidFor(known, raffle.code)
 
+  // Ref (no estado) para que el cierre lea el resultado aunque el listener sea de un render previo.
+  const reserved = useRef(false)
   const close = useCallback(() => {
     if (inFlight.current) return
-    onClose(outcome !== null)
-  }, [onClose, outcome])
+    onClose(reserved.current)
+  }, [onClose])
 
   // Abrir como modal, foco al teléfono, bloquear el scroll; al cerrar, devolver el foco.
   useEffect(() => {
@@ -90,6 +92,8 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
   }, [])
 
   // Escape: cerrar salvo mientras se envía (el cierre lo controla React, no el diálogo).
+  // Si el navegador cierra el diálogo de todos modos (p. ej. un segundo Escape con `cancel` no
+  // cancelable), `close` lo reabre mientras se envía o sincroniza el cierre con React.
   useEffect(() => {
     const dlg = dialogRef.current
     if (!dlg) return
@@ -97,8 +101,21 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
       e.preventDefault()
       close()
     }
+    const onNativeClose = () => {
+      // El evento llega en una tarea posterior: si ya se reabrió (StrictMode), no hay nada que hacer.
+      if (dlg.open) return
+      if (inFlight.current) {
+        dlg.showModal()
+        return
+      }
+      close()
+    }
     dlg.addEventListener('cancel', onCancel)
-    return () => dlg.removeEventListener('cancel', onCancel)
+    dlg.addEventListener('close', onNativeClose)
+    return () => {
+      dlg.removeEventListener('cancel', onCancel)
+      dlg.removeEventListener('close', onNativeClose)
+    }
   }, [close])
 
   useEffect(
@@ -186,6 +203,7 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
         setError(typeof body?.message === 'string' ? body.message : MESSAGES.internal)
         return
       }
+      reserved.current = true
       setOutcome({ result: body.result, next: body.next ?? null })
       scheduleNext(body.next ?? null)
     } catch {

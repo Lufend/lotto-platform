@@ -200,3 +200,52 @@ test('Escape cierra y devuelve el foco a APARTAR; el botón de WhatsApp se ocult
   await bar(page).getByRole('button', { name: `Quitar ${fmt(a)}` }).click()
   await expect(fab).toBeVisible()
 })
+
+test('si el navegador cierra el diálogo durante el envío se reabre y muestra el resultado', async ({ page }) => {
+  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route('**/api/reserve', async (route) => {
+    await gate
+    await route.continue()
+  })
+  const [a] = await freeNumbers(1)
+  await page.goto('/D001-lista')
+  await select(page, a)
+  await openModal(page)
+  await fillForm(page)
+  const sent = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/api/reserve'))
+  await dialog(page).getByRole('button', { name: 'APARTAR' }).click()
+  await sent
+  await page.evaluate(() => document.querySelector('dialog')!.close())
+  await expect(dialog(page)).toBeVisible()
+  expect(await page.evaluate(() => document.querySelector('dialog')!.matches(':modal'))).toBe(true)
+  release()
+  await expect(dialog(page).getByRole('region', { name: 'Apartados' }).getByText(fmt(a), { exact: true })).toBeVisible()
+})
+
+test('cerrar (incluso por el navegador) tras el resultado cancela la redirección a WhatsApp', async ({ page }) => {
+  let waHits = 0
+  await page.route('https://api.whatsapp.com/**', (r) => {
+    waHits++
+    return r.fulfill({ body: 'ok' })
+  })
+  await page.clock.install()
+  const [a] = await freeNumbers(1)
+  await page.goto('/D001-lista')
+  await select(page, a)
+  await openModal(page)
+  await fillForm(page)
+  await page.clock.pauseAt(Date.now() + 100)
+  await dialog(page).getByRole('button', { name: 'APARTAR' }).click()
+  await expect(dialog(page).getByRole('link', { name: 'ENVIAR POR WHATSAPP' })).toBeVisible()
+  // Cierre nativo (fuera de React): debe sincronizar estado, scroll y temporizador.
+  await page.evaluate(() => document.querySelector('dialog')!.close())
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
+  await page.clock.runFor(2_000)
+  await page.waitForTimeout(500)
+  expect(waHits).toBe(0)
+  expect(new URL(page.url()).pathname).toBe('/D001-lista')
+})
