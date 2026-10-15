@@ -8,6 +8,9 @@ afterAll(async () => {
 const ADMIN_FNS = [
   'admin_mark_paid', 'admin_release', 'admin_reassign', 'admin_comment', 'admin_manual_reserve',
   'admin_review_proof', 'admin_dashboard', 'admin_list_tickets', 'admin_list_proofs',
+  'admin_upsert_raffle', 'admin_update_tenant', 'admin_upsert_seller', 'admin_delete_seller',
+  'admin_set_raffle_sellers', 'admin_upsert_payment_account', 'admin_delete_payment_account',
+  'admin_upsert_cover', 'admin_delete_cover', 'admin_reorder', 'admin_update_contact', 'admin_set_contact_blocked',
 ]
 const ALLOW = ['auth_role', 'auth_seller_id', ...ADMIN_FNS]
 
