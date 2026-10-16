@@ -12,6 +12,7 @@ const ADMIN_FNS = [
   'admin_set_raffle_sellers', 'admin_upsert_payment_account', 'admin_delete_payment_account',
   'admin_upsert_cover', 'admin_delete_cover', 'admin_reorder', 'admin_update_contact', 'admin_set_contact_blocked',
   'admin_export_tickets', 'admin_remove_member',
+  'admin_roulette_spin', 'admin_set_winner', 'admin_clear_winner',
 ]
 const ALLOW = ['auth_role', 'auth_seller_id', ...ADMIN_FNS]
 
