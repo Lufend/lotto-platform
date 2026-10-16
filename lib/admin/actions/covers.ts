@@ -2,6 +2,7 @@
 
 import { z } from 'zod'
 import { requireMember } from '@/lib/admin/session'
+import { suspendedWriteError } from '@/lib/admin/suspension'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError } from '@/lib/api/errors'
 import { ImageUploadError, removePublicImage, uploadPublicImage } from '@/lib/admin/images'
@@ -17,6 +18,8 @@ export async function createCover(formData: FormData): Promise<ListActionResult>
   const file = formData.get('file')
   const raffle = optionalUuid.safeParse(formData.get('raffle_id') ?? null)
   if (!(file instanceof File) || !raffle.success) return { ok: false, error: MESSAGES.invalid_input }
+  const suspended = await suspendedWriteError(member)
+  if (suspended) return { ok: false, error: suspended }
   let url: string
   try {
     url = await uploadPublicImage(member.tenantId, 'cover', file)

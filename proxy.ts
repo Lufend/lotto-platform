@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { hostToLookup, requestHost, TENANT_HEADER } from '@/lib/tenant'
-import { resolveTenant } from '@/lib/tenant-resolver'
+import { DEV_RESOLVER_CACHE_PATH, devResolverCacheClearAllowed, hostToLookup, requestHost, TENANT_HEADER } from '@/lib/tenant'
+import { clearTenantResolverCache, resolveTenant } from '@/lib/tenant-resolver'
 import { refreshSession } from '@/lib/supabase/proxy'
 import { ADMIN_PATH_HEADER, isAdminPath, isOpenAdminPath, loginUrl } from '@/lib/admin/paths'
 import {
@@ -21,7 +21,9 @@ const NOT_FOUND_REWRITE = '/no-encontrado/404'
 /**
  * Resolución del cliente por dominio (spec §2.1). Next 16: `proxy.ts` (antes `middleware.ts`).
  * - Inyecta `x-tenant-id` en la request (lo lee `getTenant()`).
- * - Host desconocido → rewrite a `/not-configured`; cliente suspendido → `/not-configured?m=suspended`.
+ * - Host desconocido → rewrite a `/not-configured`; cliente suspendido → `/not-configured?m=suspended`
+ *   ("Sitio en mantenimiento"). La resolución se cachea 60 s en el proceso del proxy (`resolveTenant`).
+ * - Solo en desarrollo: `POST /__dev/tenant-cache` desde un host local vacía esa caché (E2E).
  * - Panel (`/admin/**`): refresca la sesión de Supabase (cookies) y, sin sesión, manda las
  *   navegaciones GET al login con `next`. La autorización real (membresía y rol) es `requireMember()`.
  * - Dominio de plataforma (`PLATFORM_DOMAIN`): ver `platformProxy`. En dominios de cliente, las rutas
@@ -29,6 +31,10 @@ const NOT_FOUND_REWRITE = '/no-encontrado/404'
  */
 export async function proxy(request: NextRequest) {
   const host = requestHost(request.headers.get('host') ?? request.nextUrl.host, request.headers.get('x-forwarded-host'))
+  if (request.nextUrl.pathname === DEV_RESOLVER_CACHE_PATH && devResolverCacheClearAllowed(request.method, host)) {
+    clearTenantResolverCache()
+    return new NextResponse(null, { status: 204 })
+  }
   const lookup = hostToLookup(host, request.nextUrl.searchParams, process.env.PLATFORM_DOMAIN ?? '')
 
   if (lookup.kind === 'platform') return platformProxy(request)

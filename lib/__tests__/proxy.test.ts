@@ -2,7 +2,11 @@ import { NextRequest } from 'next/server'
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 
 const resolveTenant = vi.fn()
-vi.mock('@/lib/tenant-resolver', () => ({ resolveTenant: (...a: unknown[]) => resolveTenant(...a) }))
+const clearTenantResolverCache = vi.fn()
+vi.mock('@/lib/tenant-resolver', () => ({
+  resolveTenant: (...a: unknown[]) => resolveTenant(...a),
+  clearTenantResolverCache: () => clearTenantResolverCache(),
+}))
 const refreshSession = vi.fn()
 vi.mock('@/lib/supabase/proxy', () => ({ refreshSession: (...a: unknown[]) => refreshSession(...a) }))
 
@@ -26,6 +30,7 @@ function forwarded(res: Response, name: string) {
 }
 
 beforeEach(() => {
+  clearTenantResolverCache.mockReset()
   resolveTenant.mockReset()
   refreshSession.mockReset()
 })
@@ -247,5 +252,35 @@ describe('rutas de plataforma en un dominio de cliente', () => {
   test('x-super-path del navegador se elimina', async () => {
     const res = await proxy(new NextRequest('http://demo.localhost:3000/', { headers: { 'x-super-path': '/super' } }))
     expect(forwarded(res, 'x-super-path')).toBeNull()
+  })
+})
+
+describe('ruta de desarrollo /__dev/tenant-cache', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  test('POST desde un host local (dev): vacía la caché del resolver y responde 204, sin resolver cliente', async () => {
+    for (const url of ['http://demo.localhost:3000/__dev/tenant-cache', 'http://localhost:3000/__dev/tenant-cache']) {
+      clearTenantResolverCache.mockClear()
+      const res = await proxy(new NextRequest(url, { method: 'POST' }))
+      expect(res.status).toBe(204)
+      expect(clearTenantResolverCache).toHaveBeenCalledTimes(1)
+    }
+    expect(resolveTenant).not.toHaveBeenCalled()
+  })
+
+  test('GET o host no local: no se atiende (sigue el flujo normal)', async () => {
+    resolveTenant.mockResolvedValue(null)
+    await proxy(new NextRequest('http://demo.localhost:3000/__dev/tenant-cache'))
+    await proxy(new NextRequest('http://rifas.example.com/__dev/tenant-cache', { method: 'POST' }))
+    expect(clearTenantResolverCache).not.toHaveBeenCalled()
+  })
+
+  test('producción: nunca, ni con ALLOW_DEV_TENANT_HOSTS', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('ALLOW_DEV_TENANT_HOSTS', 'true')
+    resolveTenant.mockResolvedValue(null)
+    const res = await proxy(new NextRequest('http://demo.localhost:3000/__dev/tenant-cache', { method: 'POST' }))
+    expect(res.status).not.toBe(204)
+    expect(clearTenantResolverCache).not.toHaveBeenCalled()
   })
 })

@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import { refresh } from 'next/cache'
 import { z } from 'zod'
 import { requireMember } from '@/lib/admin/session'
+import { suspendedWriteError } from '@/lib/admin/suspension'
 import { createServiceClient } from '@/lib/supabase/service'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
@@ -48,6 +49,8 @@ export async function inviteUser(input: unknown): Promise<ListActionResult> {
   const parsed = inviteSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: 'Revisa los campos marcados.', fieldErrors: issuesByKey(parsed.error) }
   const { email, role, seller_id } = parsed.data
+  const suspended = await suspendedWriteError(member)
+  if (suspended) return { ok: false, error: suspended }
   const db = createServiceClient()
 
   if (seller_id) {
@@ -98,6 +101,8 @@ export async function resendInvite(memberId: unknown): Promise<ListActionResult>
   const member = await requireMember(['admin', 'superadmin'])
   const id = z.uuid().safeParse(memberId)
   if (!id.success) return { ok: false, error: MESSAGES.invalid_input }
+  const suspended = await suspendedWriteError(member)
+  if (suspended) return { ok: false, error: suspended }
   const db = createServiceClient()
   const { data: target, error } = await db
     .from('members')

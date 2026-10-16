@@ -38,3 +38,12 @@ export async function resolveTenant(lookup: Exclude<TenantLookup, { kind: 'platf
   cache.set(key, { value, expires: now + TTL_MS })
   return value
 }
+
+/**
+ * Vacía la caché en memoria (todas las entradas). Solo la usa la ruta de desarrollo del proxy
+ * (`DEV_RESOLVER_CACHE_PATH`): la caché vive en el proceso del proxy, que Next ejecuta aparte del
+ * render (no se comparte con Server Actions), así que en producción los cambios se ven al vencer el TTL.
+ */
+export function clearTenantResolverCache(): void {
+  cache.clear()
+}

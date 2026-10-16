@@ -52,3 +52,10 @@ test('mensajes del panel', () => {
   expect(rpcErrorCode({ message: 'ticket_paid' })).toBe('ticket_paid')
   expect(errorResponse('ticket_paid').status).toBe(409)
 })
+
+test('tenant_suspended (escrituras del panel de un cliente suspendido)', () => {
+  expect(MESSAGES.tenant_suspended).toBe('Este sitio está suspendido')
+  expect(rpcErrorCode({ message: 'tenant_suspended' })).toBe('tenant_suspended')
+  expect(rpcFieldError({ message: 'tenant_suspended', details: null })).toEqual({ code: 'tenant_suspended', field: null })
+  expect(errorResponse('tenant_suspended').status).toBe(403)
+})

@@ -78,6 +78,21 @@ export function devTenantHostsEnabled(): boolean {
   return process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEV_TENANT_HOSTS === 'true'
 }
 
+/** Ruta de desarrollo (la atiende `proxy.ts`) que vacía la caché en memoria del resolver de clientes. */
+export const DEV_RESOLVER_CACHE_PATH = '/__dev/tenant-cache'
+
+/**
+ * `POST /__dev/tenant-cache` permitido: solo fuera de producción (`NODE_ENV`), con las reglas de host de
+ * desarrollo activas y desde un host local (`localhost`, `*.localhost`, loopback). En producción nunca:
+ * ni `ALLOW_DEV_TENANT_HOSTS` la habilita. Solo vacía la caché del resolver (E2E: no esperar los 60 s).
+ */
+export function devResolverCacheClearAllowed(method: string, host: string): boolean {
+  if (process.env.NODE_ENV === 'production' || !devTenantHostsEnabled()) return false
+  if (method !== 'POST') return false
+  const h = normalizeHost(host)
+  return LOCAL_HOSTS.has(h) || h.endsWith('.localhost')
+}
+
 /**
  * Decide cómo buscar el cliente para un Host (spec §2.1), en este orden:
  * `platformDomain` → plataforma; `<slug>.localhost` → slug; `localhost?tenant=<slug>` → slug;
@@ -119,6 +134,18 @@ export async function loadPublicTenant(id: string): Promise<PublicTenant> {
   if (error) throw new Error(`No se pudo cargar el cliente: ${error.message}`)
   if (!data) throw new Error('Cliente no encontrado o inactivo')
   return data as PublicTenant
+}
+
+/**
+ * Id del cliente de la request (`x-tenant-id`, puesto por el proxy) sin cargar sus datos públicos.
+ * Lo usa el panel (`requireMember`): con la caché del resolver aún vigente, un cliente recién suspendido
+ * sigue llegando aquí y sus escrituras deben fallar con `tenant_suspended` (no con un error de carga:
+ * `public_tenant` excluye a los suspendidos). Sin header → `notFound()`.
+ */
+export async function getTenantId(): Promise<string> {
+  const id = (await headers()).get(TENANT_HEADER)
+  if (!id) notFound()
+  return id
 }
 
 /**

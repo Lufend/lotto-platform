@@ -3,6 +3,7 @@
 import { refresh } from 'next/cache'
 import type { z } from 'zod'
 import { requireMember } from '@/lib/admin/session'
+import { suspendedWriteError } from '@/lib/admin/suspension'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import {
@@ -83,6 +84,8 @@ export async function uploadLogo(formData: FormData): Promise<UploadLogoResult> 
   const member = await requireMember(['admin', 'superadmin'])
   const file = formData.get('file')
   if (!(file instanceof File)) return { ok: false, error: MESSAGES.invalid_input }
+  const suspended = await suspendedWriteError(member)
+  if (suspended) return { ok: false, error: suspended }
   try {
     return { ok: true, url: await uploadPublicImage(member.tenantId, 'logo', file) }
   } catch (err) {

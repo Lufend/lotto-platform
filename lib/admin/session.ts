@@ -2,7 +2,7 @@ import 'server-only'
 import { cache } from 'react'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { getTenant } from '@/lib/tenant'
+import { getTenantId } from '@/lib/tenant'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { ADMIN_DENIED, ADMIN_PATH_HEADER, loginUrl } from '@/lib/admin/paths'
 import { hasRole, pickMembership, type MemberContext, type MemberRow, type Role } from '@/lib/admin/member'
@@ -16,17 +16,19 @@ type Resolution = { kind: 'anon' } | { kind: 'none' } | { kind: 'member'; member
  * de sesión: RLS de `members` deja ver al usuario sus propias filas. Memoizada por request.
  */
 const resolveMember = cache(async (): Promise<Resolution> => {
-  const tenant = await getTenant()
+  // Solo el id (no `getTenant()`): un cliente suspendido aún resuelto por la caché del proxy no debe
+  // romper las acciones; sus escrituras fallan con `tenant_suspended` (SQL o `suspendedWriteError`).
+  const tenantId = await getTenantId()
   const supabase = await createServerSupabase()
   const { data, error } = await supabase.auth.getUser()
   if (error || !data.user) return { kind: 'anon' }
   const user = data.user
 
-  const membership = await fetchMembership(supabase, user.id, tenant.id)
+  const membership = await fetchMembership(supabase, user.id, tenantId)
   if (!membership) return { kind: 'none' }
   return {
     kind: 'member',
-    member: { userId: user.id, email: user.email ?? '', tenantId: tenant.id, ...membership },
+    member: { userId: user.id, email: user.email ?? '', tenantId, ...membership },
   }
 })
 

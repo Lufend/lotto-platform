@@ -1,7 +1,23 @@
 /** Alta y lista de clientes de la plataforma: validación y parámetros (puro: servidor y cliente). */
 import { z } from 'zod'
 import { normalizeDomainInput } from '@/lib/tenant'
+import { TENANT_STATUS_LABEL } from '@/lib/super/tenant-detail'
 import { inviteRedirectUrl } from '@/lib/admin/config-lists'
+
+export { TENANT_STATUS_LABEL }
+
+/** Dominio capturado → forma guardada (`normalizeDomainInput`, idéntica a `normalize_domain` en SQL). */
+export const domainInputSchema = z
+  .string()
+  .max(300, 'Dominio no válido.')
+  .transform((v, ctx) => {
+    const d = normalizeDomainInput(v)
+    if (!d) {
+      ctx.addIssue({ code: 'custom', message: 'Dominio no válido (p. ej. rifas.cliente.mx).' })
+      return z.NEVER
+    }
+    return d
+  })
 
 export const SLUG_RE = /^[a-z0-9-]{3,40}$/
 
@@ -17,17 +33,7 @@ export const createTenantSchema = z.object({
     .toLowerCase()
     .regex(SLUG_RE, 'De 3 a 40 caracteres: minúsculas, números y guiones.'),
   name: z.string().trim().min(1, 'Escribe el nombre.').max(100, 'Máximo 100 caracteres.'),
-  domain: z
-    .string()
-    .max(300, 'Dominio no válido.')
-    .transform((v, ctx) => {
-      const d = normalizeDomainInput(v)
-      if (!d) {
-        ctx.addIssue({ code: 'custom', message: 'Dominio no válido (p. ej. rifas.cliente.mx).' })
-        return z.NEVER
-      }
-      return d
-    }),
+  domain: domainInputSchema,
   brand_color: z
     .string()
     .trim()
@@ -95,4 +101,3 @@ export function tenantListQuery(q: string, status: TenantStatusFilter, page = 1)
   return s ? `?${s}` : ''
 }
 
-export const TENANT_STATUS_LABEL: Record<'active' | 'suspended', string> = { active: 'Activo', suspended: 'Suspendido' }

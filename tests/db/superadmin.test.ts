@@ -90,6 +90,7 @@ const SUPER_CALLS: [string, (tx: Tx) => Promise<unknown>][] = [
   ['super_mark_domain_verified', (tx) => tx`select super_mark_domain_verified(${randomUUID()}, true)`],
   ['super_metrics', (tx) => tx`select super_metrics()`],
   ['super_add_member', (tx) => tx`select super_add_member(${a.tenantId}, ${outsider.id}, 'admin')`],
+  ['super_get_tenant', (tx) => tx`select super_get_tenant(${a.tenantId})`],
 ]
 
 describe('is_superadmin y acceso', () => {
@@ -437,5 +438,48 @@ describe('super_metrics', () => {
       tenants_active: 1, tenants_suspended: 1, raffles_active: 1, tickets_paid: 4, tickets_reserved: 2, proofs_pending: 1,
       money_confirmed: 170,
     })
+  })
+})
+
+// 0025
+describe('super_get_tenant', () => {
+  test('datos, dominios, métricas propias y miembros (sin superadmins) del cliente', async () => {
+    const c = await createTenant()
+    const u1 = await createUser()
+    const u2 = await createUser()
+    try {
+      await sql`update auth.users set email_confirmed_at = now() where id = ${u1.id}`
+      const [s] = await sql`select id, name from sellers where tenant_id = ${c.tenantId} order by sort_order limit 1`
+      await sql`insert into members(user_id, tenant_id, role) values (${u1.id}, ${c.tenantId}, 'admin')`
+      await sql`insert into members(user_id, tenant_id, role, seller_id) values (${u2.id}, ${c.tenantId}, 'seller', ${s.id})`
+      await sql`insert into tenant_domains(tenant_id, domain, is_primary) values (${c.tenantId}, ${'b-' + c.tenantId.slice(0, 8) + '.test'}, false)`
+      const [ct] = await sql`insert into contacts(tenant_id, phone) values (${c.tenantId}, '7700000077') returning id`
+      const [r] = await sql`insert into reservations(tenant_id, raffle_id, contact_id, idempotency_key)
+        values (${c.tenantId}, ${c.raffleId}, ${ct.id}, ${randomUUID()}) returning id`
+      await sql`insert into tickets(raffle_id, sign, number, tenant_id, reservation_id, contact_id, status) values
+        (${c.raffleId}, 0, 1, ${c.tenantId}, ${r.id}, ${ct.id}, 'paid'), (${c.raffleId}, 0, 2, ${c.tenantId}, ${r.id}, ${ct.id}, 'reserved')`
+      await sql`insert into payment_proofs(tenant_id, raffle_id, contact_id, storage_path) values (${c.tenantId}, ${c.raffleId}, ${ct.id}, 'g/1.jpg')`
+
+      const out: any = await asUser(superU.id, async (tx) => (await tx`select super_get_tenant(${c.tenantId}) as r`)[0].r)
+      expect(out.id).toBe(c.tenantId)
+      expect(out.status).toBe('active')
+      expect(out.domains.map((d: any) => [d.is_primary, d.verified_at !== null])).toEqual([[true, true], [false, false]])
+      expect(out.domains.every((d: any) => typeof d.id === 'string')).toBe(true)
+      expect(out.metrics).toEqual({
+        raffles: 1, raffles_active: 1, tickets_paid: 1, tickets_reserved: 1, proofs_pending: 1, money_confirmed: 59,
+      })
+      expect(out.members.map((m: any) => [m.user_id, m.role, m.status, m.seller_name])).toEqual([
+        [u1.id, 'admin', 'active', null],
+        [u2.id, 'seller', 'invited', s.name],
+      ])
+      expect(out.members[0].email).toBe(`test+${u1.id}@example.test`)
+      // Otro cliente / no existe.
+      const err = await errOf(asUser(superU.id, (tx) => tx`select super_get_tenant(${randomUUID()})`))
+      expect(err?.message).toBe('not_found')
+    } finally {
+      await c.cleanup()
+      await u1.cleanup()
+      await u2.cleanup()
+    }
   })
 })

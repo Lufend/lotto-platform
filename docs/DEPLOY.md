@@ -116,6 +116,19 @@ select id, null, 'superadmin' from auth.users where lower(email) = lower('<corre
 3. El proxy resuelve el cliente por el header Host con una caché de 60 s (también para "no
    encontrado"). Si alguien abrió el dominio antes del alta, puede tardar ese tiempo en responder.
 
+### 3.3 Detalle de cliente (`/super/clientes/<id>`)
+
+- **Dominios**: agregar (también en Vercel), *Verificar* (consulta Vercel y guarda si ya está
+  verificado; si no, muestra los registros DNS pendientes), *Hacer principal* y *Quitar* (también de
+  Vercel). No se puede quitar el dominio principal ni el único: primero marca otro como principal.
+- **Usuarios**: invitar administradores (mismo flujo que el alta) y quitar acceso. Los vendedores se
+  dan de alta desde el panel del cliente.
+- **Suspender / Activar** (con confirmación): el sitio muestra "Sitio en mantenimiento" y el panel del
+  cliente no puede hacer cambios ("Este sitio está suspendido"); las lecturas siguen. Por la caché de
+  60 s del proxy, el cambio puede tardar hasta 60 s en verse en cada servidor.
+- Solo en desarrollo, `POST /__dev/tenant-cache` (hosts locales) vacía esa caché; en producción no
+  existe.
+
 Sin acceso a `/super` (p. ej. antes de crear el superadmin), el alta manual sigue funcionando: inserta
 `tenants`, `tenant_domains` (`domain` en minúsculas y sin puerto, `is_primary = true`) y `members`
 (`role = 'admin'`) por SQL y haz los mismos pasos de Vercel, DNS y Redirect URL.

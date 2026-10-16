@@ -77,7 +77,9 @@ export function TenantsView({
               {items.map((t) => (
                 <TableRow key={t.id} data-slug={t.slug}>
                   <TableCell>
-                    <div className="font-medium">{t.name}</div>
+                    <Link href={`/super/clientes/${t.id}`} className="font-medium text-neutral-900 underline-offset-2 hover:underline">
+                      {t.name}
+                    </Link>
                     <div className="text-xs text-neutral-500">{t.slug}</div>
                   </TableCell>
                   <TableCell>

@@ -3,12 +3,10 @@
 import { headers } from 'next/headers'
 import { requireSuperadmin } from '@/lib/super/session'
 import { createServerSupabase } from '@/lib/supabase/server'
-import { createServiceClient } from '@/lib/supabase/service'
 import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import { issuesByKey } from '@/lib/admin/schemas'
 import { requestHost } from '@/lib/tenant'
-import { decideInvite, inviteOutcomeResult, type InviteOutcome } from '@/lib/admin/invite-flow'
-import { lookupAccount, sendInviteTo } from '@/lib/admin/invite-accounts'
+import { inviteTenantAdmin, type TenantInviteResult } from '@/lib/super/invite'
 import { addVercelDomain, type VercelDomainResult } from '@/lib/super/vercel'
 import { createTenantSchema, suggestedDnsRecord, tenantAcceptUrl } from '@/lib/super/tenant-form'
 
@@ -19,7 +17,7 @@ export type CreateTenantResult =
       tenant: { id: string; slug: string; name: string; domain: string }
       vercel: VercelDomainResult
       dns: { type: string; name: string; value: string } | null
-      invite: { ok: boolean; outcome: InviteOutcome; message: string }
+      invite: TenantInviteResult
       acceptUrl: string | null
     }
 
@@ -35,7 +33,7 @@ const CREATE_FIELD_ERRORS: Record<string, string> = {
 
 /**
  * Alta de cliente: `super_create_tenant` (sesión) → `addVercelDomain` → invitación del primer administrador
- * (`decideInvite` con `super_add_member` en lugar del insert del panel). Si Vercel o la invitación fallan, el
+ * (`inviteTenantAdmin`: `decideInvite` con `super_add_member`). Si Vercel o la invitación fallan, el
  * cliente ya quedó creado: se informa como paso pendiente en la pantalla de resultado.
  */
 export async function createTenant(input: unknown): Promise<CreateTenantResult> {
@@ -64,7 +62,7 @@ export async function createTenant(input: unknown): Promise<CreateTenantResult> 
 
   const h = await headers()
   const acceptUrl = tenantAcceptUrl(domain, requestHost(h.get('host') ?? '', h.get('x-forwarded-host')))
-  const invite = await inviteFirstAdmin(supabase, tenantId, admin_email, acceptUrl)
+  const invite = await inviteTenantAdmin(supabase, tenantId, admin_email, acceptUrl)
 
   return {
     ok: true,
@@ -74,41 +72,4 @@ export async function createTenant(input: unknown): Promise<CreateTenantResult> 
     invite,
     acceptUrl,
   }
-}
-
-type SessionClient = Awaited<ReturnType<typeof createServerSupabase>>
-
-/** Invitación del primer administrador. `super_add_member` (sesión) verifica superadmin, bloquea y audita. */
-async function inviteFirstAdmin(
-  supabase: SessionClient,
-  tenantId: string,
-  email: string,
-  acceptUrl: string | null,
-): Promise<{ ok: boolean; outcome: InviteOutcome; message: string }> {
-  const db = createServiceClient()
-  let outcome: InviteOutcome
-  try {
-    ;({ outcome } = await decideInvite(email, {
-      lookup: (e) => lookupAccount(db, e),
-      send: (e) => sendInviteTo(db, e, acceptUrl, 'super_invite:send'),
-      insertMember: async (userId) => {
-        const { error } = await supabase.rpc('super_add_member', { p_tenant_id: tenantId, p_user_id: userId, p_role: 'admin' })
-        if (!error) return 'ok'
-        const { code, field } = rpcFieldError(error)
-        if (code === 'invalid_input' && field === 'member') return 'duplicate'
-        logApiError('super_add_member', error)
-        return 'error'
-      },
-      deleteUser: async (userId) => {
-        const { error } = await db.auth.admin.deleteUser(userId)
-        if (error) logApiError('super_invite:rollback', error)
-      },
-    }))
-  } catch (err) {
-    logApiError('super_invite', err)
-    outcome = 'error'
-  }
-  const res = inviteOutcomeResult(outcome, email)
-  const message = res.ok ? (res.message ?? '') : (res.fieldErrors?.email ?? res.error)
-  return { ok: res.ok, outcome, message }
 }

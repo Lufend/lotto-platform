@@ -3,7 +3,7 @@ export type RpcErrorCode =
   | 'closed' | 'blocked' | 'invalid_input' | 'rate_limited' | 'not_found'
   | 'no_reserved_tickets' | 'file_too_large' | 'unsupported_type' | 'internal'
   // Panel (RPC admin_*).
-  | 'forbidden' | 'raffle_has_tickets' | 'ticket_paid'
+  | 'forbidden' | 'raffle_has_tickets' | 'ticket_paid' | 'tenant_suspended'
 
 export const MESSAGES: Record<RpcErrorCode, string> = {
   closed: 'Esta rifa ya está cerrada.',
@@ -18,4 +18,5 @@ export const MESSAGES: Record<RpcErrorCode, string> = {
   forbidden: 'No tienes permiso para hacer esto.',
   raffle_has_tickets: 'No se puede cambiar: la rifa ya tiene boletos.',
   ticket_paid: 'Hay boletos pagados en la selección; no se pueden liberar.',
+  tenant_suspended: 'Este sitio está suspendido',
 }

@@ -17,6 +17,7 @@ const ADMIN_FNS = [
 const SUPER_FNS = [
   'is_superadmin', 'super_list_tenants', 'super_create_tenant', 'super_set_tenant_status', 'super_add_domain',
   'super_remove_domain', 'super_set_primary_domain', 'super_mark_domain_verified', 'super_metrics', 'super_add_member',
+  'super_get_tenant',
 ]
 const ALLOW = ['auth_role', 'auth_seller_id', ...ADMIN_FNS, ...SUPER_FNS]
 

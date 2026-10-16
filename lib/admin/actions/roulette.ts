@@ -2,6 +2,7 @@
 
 import { refresh } from 'next/cache'
 import { requireMember, type MemberContext } from '@/lib/admin/session'
+import { suspendedWriteError } from '@/lib/admin/suspension'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcErrorCode } from '@/lib/api/errors'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
@@ -134,6 +135,8 @@ export async function uploadWinnerImage(formData: FormData): Promise<UploadWinne
   const member = await requireMember(['admin', 'superadmin'])
   const file = formData.get('file')
   if (!(file instanceof File)) return { ok: false, error: MESSAGES.invalid_input }
+  const suspended = await suspendedWriteError(member)
+  if (suspended) return { ok: false, error: suspended }
   try {
     return { ok: true, url: await uploadPublicImage(member.tenantId, 'winner', file) }
   } catch (err) {

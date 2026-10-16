@@ -3,6 +3,7 @@
 import { refresh } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireMember } from '@/lib/admin/session'
+import { suspendedWriteError } from '@/lib/admin/suspension'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import { RPC_FIELD_MESSAGES, SHAPE_FIELDS, fieldErrors, raffleSchema, type RaffleField } from '@/lib/admin/schemas'
@@ -109,6 +110,8 @@ export async function uploadRaffleImage(formData: FormData): Promise<UploadImage
   const kind = formData.get('kind')
   const file = formData.get('file')
   if ((kind !== 'prize' && kind !== 'ticket') || !(file instanceof File)) return { ok: false, error: MESSAGES.invalid_input }
+  const suspended = await suspendedWriteError(member)
+  if (suspended) return { ok: false, error: suspended }
   try {
     return { ok: true, url: await uploadPublicImage(member.tenantId, kind, file) }
   } catch (err) {

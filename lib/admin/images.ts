@@ -21,7 +21,8 @@ export class ImageUploadError extends Error {
 /**
  * Sube una imagen pública del cliente al bucket `public-assets` en `<tenant>/<kind>/<uuid>.<ext>` y
  * devuelve su URL pública. ≤ 4 MB, JPG/PNG/WEBP verificados por bytes mágicos.
- * Usa service role: llamar SOLO después de `requireMember` (con el rol adecuado) y con su `tenantId`.
+ * Usa service role: llamar SOLO después de `requireMember` (con el rol adecuado) y de `suspendedWriteError`
+ * (cliente suspendido), con su `tenantId`.
  */
 export async function uploadPublicImage(tenantId: string, kind: ImageKind, file: File): Promise<string> {
   if (!KINDS.includes(kind) || !/^[0-9a-f-]{36}$/i.test(tenantId)) throw new ImageUploadError('invalid_input')

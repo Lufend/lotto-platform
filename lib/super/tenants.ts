@@ -61,3 +61,59 @@ export async function getPlatformMetrics(): Promise<PlatformMetrics> {
     money_confirmed: Number(m.money_confirmed),
   }
 }
+
+export type TenantMember = {
+  id: string
+  user_id: string
+  role: 'admin' | 'seller'
+  email: string | null
+  seller_name: string | null
+  status: 'invited' | 'active'
+  created_at: string
+}
+
+export type TenantMetrics = {
+  raffles: number
+  raffles_active: number
+  tickets_paid: number
+  tickets_reserved: number
+  proofs_pending: number
+  money_confirmed: number
+}
+
+export type TenantDetail = {
+  id: string
+  slug: string
+  name: string
+  status: 'active' | 'suspended'
+  brand_color: string | null
+  created_at: string
+  domains: TenantDomain[]
+  metrics: TenantMetrics
+  members: TenantMember[]
+}
+
+/** Detalle de un cliente (`super_get_tenant`, 0025) o null si no existe. Lanza si la RPC falla por otra causa. */
+export async function getTenantDetail(tenantId: string): Promise<TenantDetail | null> {
+  const supabase = await createServerSupabase()
+  const { data, error } = await supabase.rpc('super_get_tenant', { p_tenant_id: tenantId })
+  if (error) {
+    if (error.message === 'not_found') return null
+    throw error
+  }
+  const t = data as TenantDetail & { metrics: Record<keyof TenantMetrics, number | string> }
+  const m = t.metrics
+  return {
+    ...t,
+    domains: t.domains ?? [],
+    members: t.members ?? [],
+    metrics: {
+      raffles: Number(m.raffles),
+      raffles_active: Number(m.raffles_active),
+      tickets_paid: Number(m.tickets_paid),
+      tickets_reserved: Number(m.tickets_reserved),
+      proofs_pending: Number(m.proofs_pending),
+      money_confirmed: Number(m.money_confirmed),
+    },
+  }
+}
