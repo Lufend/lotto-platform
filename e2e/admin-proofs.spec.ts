@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { storageStatePath } from './admin-helpers'
+import { storageStatePath, hydrated } from './admin-helpers'
 import { demoTenantId, freeNumbers, serviceClient, sql } from './db'
 import { withTestIp } from './test-ip'
 import { formatPhone } from '../lib/domain/phone'
@@ -124,6 +124,7 @@ async function reserveAndUpload(request: APIRequestContext): Promise<number> {
 
 async function verifierCard(page: Page, n: number) {
   await page.goto('/D001-verificador')
+  await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
   await page.getByLabel('Teléfono o número de boleto').fill(String(n))
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   const card = page.getByRole('article', { name: `Boleto ${pad(n)}` })
@@ -221,6 +222,7 @@ test.describe('admin', () => {
     await expect(v.getByText('NO PAGADO')).toBeVisible()
 
     // Por teléfono: aviso rojo con el motivo (un punto final no se duplica) y cargador.
+    await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
     await page.getByLabel('Teléfono o número de boleto').fill(PHONE)
     await page.getByRole('button', { name: 'BUSCAR' }).click()
     await expect(page.getByRole('main').getByRole('alert')).toHaveText(
@@ -285,6 +287,7 @@ test.describe('ciclo completo (390x844)', () => {
 
     // 1. Apartar en la lista: la ventana muestra cuentas, plazo y cargador.
     await page.goto('/D001-lista')
+    await hydrated(page.getByRole('button', { name: 'Buscar', exact: true }))
     await page.getByRole('textbox', { name: 'Buscar número' }).fill(pad(n))
     await page.getByRole('button', { name: 'Buscar', exact: true }).click()
     const hit = page.getByRole('list', { name: 'Resultados de búsqueda' }).getByRole('button', { name: pad(n), exact: true })
@@ -330,6 +333,7 @@ test.describe('ciclo completo (390x844)', () => {
 
     // 3. Verificador por teléfono: aviso rojo con el motivo y cargador visible.
     await page.goto('/D001-verificador')
+    await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
     await page.getByLabel('Teléfono o número de boleto').fill(PHONE)
     await page.getByRole('button', { name: 'BUSCAR' }).click()
     const ticket = page.getByRole('article', { name: `Boleto ${pad(n)}` })
@@ -373,6 +377,7 @@ test.describe('seller', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'No se pudieron cargar' })).toHaveCount(0)
 
     // Cuarta pestaña: comprobantes cerrados solos (sus boletos ya no estaban en revisión).
+    await hydrated(page.getByRole('link', { name: 'Cerrados' }))
     await page.getByRole('link', { name: 'Cerrados' }).click()
     await expect(page).toHaveURL(/estado=closed/)
     await expect(page.getByRole('link', { name: 'Cerrados' })).toHaveAttribute('aria-current', 'page')

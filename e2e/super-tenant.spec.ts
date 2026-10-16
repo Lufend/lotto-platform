@@ -128,13 +128,13 @@ test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede
     const primaries = () =>
       withSql(async (sql) => (await sql`select domain from tenant_domains where tenant_id = ${tenantId} and is_primary`).map((d) => d.domain))
     // Hacer principal (setPrimaryDomain): el extra pasa a ser el único principal; luego se regresa al de desarrollo.
+    // Se comprueba en la BD y en la fila (insignia "Principal"); los avisos (toasts) se apilan y caducan.
     await sp.getByRole('button', { name: `Hacer principal ${EXTRA}` }).click()
-    await expect(sp.getByText(`${EXTRA} es ahora el dominio principal.`)).toBeVisible()
+    await expect.poll(primaries).toEqual([EXTRA])
     await expect(extraRow).toContainText('Principal')
-    expect(await primaries()).toEqual([EXTRA])
     await sp.getByRole('button', { name: `Hacer principal ${SLUG}.localhost` }).click()
-    await expect(sp.getByText(`${SLUG}.localhost es ahora el dominio principal.`)).toBeVisible()
-    expect(await primaries()).toEqual([`${SLUG}.localhost`])
+    await expect.poll(primaries).toEqual([`${SLUG}.localhost`])
+    await expect(extraRow).not.toContainText('Principal')
 
     // El principal no se puede quitar (mensaje claro); el extra sí.
     await sp.getByRole('button', { name: `Quitar ${SLUG}.localhost` }).click()

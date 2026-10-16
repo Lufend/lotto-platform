@@ -1,5 +1,6 @@
 import { test, expect, type Page, type WebSocket } from '@playwright/test'
 import { createSiteTenant, newTestSlug, siteUrl, sql } from './db'
+import { hydrated } from './admin-helpers'
 import { deleteTestTenant } from './platform-helpers'
 import { withTestIp } from './test-ip'
 
@@ -66,6 +67,7 @@ test('cambiar de signo no vuelve a suscribir el canal ni deja la lista como desa
 
 test('los resultados del buscador se limpian al cambiar de signo', async ({ page }) => {
   await page.goto('/DSIGN-lista')
+  await hydrated(page.getByRole('button', { name: 'Buscar', exact: true }))
   await page.getByRole('textbox', { name: 'Buscar número' }).fill('12')
   await page.getByRole('button', { name: 'Buscar', exact: true }).click()
   const results = page.getByRole('list', { name: 'Resultados de búsqueda' })

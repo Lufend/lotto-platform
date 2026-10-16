@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { demoTenantId, freeNumbers as freeIn, sql } from './db'
+import { hydrated } from './admin-helpers'
 import { lockTestPhone, unlockTestPhone } from './phone-lock'
 import { withTestIp } from './test-ip'
 
@@ -58,6 +59,7 @@ const bar = (page: Page) => page.getByRole('region', { name: 'Tu selección' })
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Apartar boletos' })
 
 async function select(page: Page, n: number) {
+  await hydrated(page.getByRole('button', { name: 'Buscar', exact: true }))
   await page.getByRole('textbox', { name: 'Buscar número' }).fill(fmt(n))
   await page.getByRole('button', { name: 'Buscar', exact: true }).click()
   const hit = page.getByRole('list', { name: 'Resultados de búsqueda' }).getByRole('button', { name: fmt(n), exact: true })

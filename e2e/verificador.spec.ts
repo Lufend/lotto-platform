@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { demoTenantId, freeNumbers, serviceClient, sql } from './db'
+import { hydrated } from './admin-helpers'
 import { lockTestPhone, unlockTestPhone } from './phone-lock'
 import { withTestIp } from './test-ip'
 
@@ -101,6 +102,7 @@ test('verificador: buscar por teléfono, subir comprobante → EN REVISIÓN; bol
   expect((await res.json()).result.ok).toEqual([n])
 
   await page.goto('/D001-verificador')
+  await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
   await page.getByLabel('Teléfono o número de boleto').fill(PHONE)
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   const card = page.getByRole('article', { name: `Boleto ${fmt}` })
@@ -141,6 +143,7 @@ test('verificador: número sin boleto, dato inválido y boleto disponible', asyn
   page.on('request', (r) => {
     if (r.url().includes('/api/tickets')) calls++
   })
+  await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
   await page.getByLabel('Teléfono o número de boleto').fill('abc')
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Revisa los datos e intenta de nuevo.')
@@ -181,17 +184,20 @@ test('verificador: el cargador no conserva el archivo entre búsquedas; teléfon
 
   const input = page.getByLabel('Teléfono o número de boleto')
   const uploader = page.getByRole('region', { name: 'Subir comprobante de pago' })
+  await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
   await input.fill(PHONE)
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   await expect(uploader).toBeVisible()
   await uploader.getByLabel('Comprobante (imagen o PDF)').setInputFiles(proof)
   await expect(uploader.getByText('comprobante.jpg')).toBeVisible()
 
+  await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
   await input.fill(String(n))
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   await expect(page.getByRole('article', { name: `Boleto ${String(n).padStart(raffle.digits, '0')}` })).toBeVisible()
   await expect(uploader).toHaveCount(0)
 
+  await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
   await input.fill(PHONE)
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   await expect(uploader).toBeVisible()

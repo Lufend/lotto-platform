@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { clearProxyCache, storageStatePath } from './admin-helpers'
+import { clearProxyCache, storageStatePath, hydrated } from './admin-helpers'
 import { demoTenantId, serviceClient, sql } from './db'
 import { makeTestJpeg } from './platform-helpers'
 import { withTestIp } from './test-ip'
@@ -83,6 +83,7 @@ async function statValue(page: Page, id: string): Promise<number> {
 
 async function verifierPaid(page: Page, n: number) {
   await page.goto(`/${CODE}-verificador`)
+  await hydrated(page.getByRole('button', { name: 'BUSCAR' }))
   await page.getByLabel('Teléfono o número de boleto').fill(String(n))
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   const card = page.getByRole('article', { name: `Boleto ${pad(n)}` })

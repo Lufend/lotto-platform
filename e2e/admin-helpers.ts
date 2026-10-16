@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { config } from 'dotenv'
 import { lockResource, unlockResource } from './phone-lock'
 
@@ -68,4 +68,17 @@ export async function clearProxyCache(): Promise<void> {
   } finally {
     unlockResource(PROXY_CACHE_LOCK)
   }
+}
+
+/**
+ * Espera a que React haya hidratado `locator` (el nodo ya tiene su fiber). Antes de eso, escribir en un campo
+ * controlado o hacer clic puede perderse: la hidratación restablece el valor y el clic cae en el HTML sin
+ * manejadores. Con el servidor de dev cargado la hidratación puede tardar varios segundos tras `goto`.
+ */
+export async function hydrated(locator: Locator): Promise<void> {
+  await expect
+    .poll(() => locator.evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactFiber$'))), {
+      message: 'el elemento está hidratado',
+    })
+    .toBe(true)
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
-import { credentials, loginAs, storageStatePath, submitLogin } from './admin-helpers'
+import { credentials, hydrated, loginAs, storageStatePath, submitLogin } from './admin-helpers'
 import { serviceClient, sql } from './db'
 import { withTestIp } from './test-ip'
 
@@ -82,6 +82,7 @@ test.describe('login', () => {
   test('cerrar sesión → vuelve al login y /admin pide sesión', async ({ page }) => {
     await loginAs(page, 'admin')
     await expect(page.getByRole('heading', { name: /^(Inicio|Tus números)$/ })).toBeVisible()
+    await hydrated(page.getByRole('button', { name: 'Cerrar sesión' }))
     await page.getByRole('button', { name: 'Cerrar sesión' }).click()
     await expect(page).toHaveURL(/\/admin\/login$/)
     await page.goto('/admin')
@@ -111,6 +112,7 @@ test.describe('móvil', () => {
   test('menú desplegable con las secciones', async ({ page }) => {
     await page.goto('/admin')
     await expect(nav(page)).toBeHidden()
+    await hydrated(page.getByRole('button', { name: 'Menú' }))
     await page.getByRole('button', { name: 'Menú' }).click()
     await page.getByRole('menuitem', { name: 'Configuración' }).click()
     await expect(page).toHaveURL(/\/admin\/configuracion$/)
@@ -167,6 +169,8 @@ test.describe('invitación', () => {
     await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
     await expect(page.getByRole('main').getByRole('alert')).toContainText('El enlace no es válido o ya caducó')
     await page.goto('/admin')
+
+    await hydrated(page.getByRole('button', { name: 'Cerrar sesión' }))
 
     await page.getByRole('button', { name: 'Cerrar sesión' }).click()
     await expect(page).toHaveURL(/\/admin\/login$/)

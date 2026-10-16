@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { storageStatePath } from './admin-helpers'
+import { storageStatePath, hydrated } from './admin-helpers'
 import { demoTenantId, freeNumbers, sql } from './db'
 import { withTestIp } from './test-ip'
 import { formatPhone } from '../lib/domain/phone'
@@ -50,6 +50,7 @@ const freeNumber = async () => (await freeNumbers(raffle, 1))[0]
 /** Intenta apartar en el sitio público y devuelve el diálogo. */
 async function tryReserve(page: Page, num: number) {
   await page.goto('/D001-lista')
+  await hydrated(page.getByRole('button', { name: 'Buscar', exact: true }))
   await page.getByRole('textbox', { name: 'Buscar número' }).fill(pad(num))
   await page.getByRole('button', { name: 'Buscar', exact: true }).click()
   await page.getByRole('list', { name: 'Resultados de búsqueda' }).getByRole('button', { name: pad(num), exact: true }).click()
@@ -80,6 +81,7 @@ test.describe('admin', () => {
     // Lista: búsqueda por teléfono (exacta) y por nombre.
     await page.goto('/admin/participantes')
     await expect(page.getByRole('heading', { name: 'Participantes', level: 1 })).toBeVisible()
+    await hydrated(page.getByRole('button', { name: 'Buscar' }))
     await page.getByRole('searchbox', { name: 'Buscar participante' }).fill(PHONE)
     await page.getByRole('button', { name: 'Buscar' }).click()
     await expect(page).toHaveURL(/q=8990008888/)

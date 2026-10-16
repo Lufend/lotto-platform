@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import { demoTenantId, freeNumbers, sql } from './db'
+import { hydrated } from './admin-helpers'
 import { clearIpLimits, testIp, withTestIp } from './test-ip'
 
 test.use(withTestIp('lista'))
@@ -57,6 +58,7 @@ test.describe('lista D001', () => {
     const [n] = await freeNumbers(raffle, 1)
     const label = String(n).padStart(raffle.digits, '0')
     await page.goto('/D001-lista')
+    await hydrated(page.getByRole('button', { name: 'Buscar', exact: true }))
     await page.getByRole('textbox', { name: 'Buscar número' }).fill(label)
     await page.getByRole('button', { name: 'Buscar', exact: true }).click()
     const results = page.getByRole('list', { name: 'Resultados de búsqueda' })
@@ -70,6 +72,7 @@ test.describe('lista D001', () => {
   test('buscador "Contiene" devuelve varios resultados', async ({ page }) => {
     await page.goto('/D001-lista')
     await page.getByRole('radio', { name: 'Contiene' }).check()
+    await hydrated(page.getByRole('button', { name: 'Buscar', exact: true }))
     await page.getByRole('textbox', { name: 'Buscar número' }).fill('4321')
     await page.getByRole('button', { name: 'Buscar', exact: true }).click()
     const results = page.getByRole('list', { name: 'Resultados de búsqueda' })
