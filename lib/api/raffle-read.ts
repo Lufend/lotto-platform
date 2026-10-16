@@ -1,6 +1,9 @@
 import 'server-only'
 import { createServiceClient } from '@/lib/supabase/service'
 import { fail, failRpc, json, parseSign, resolveRaffle } from '@/lib/api/read-common'
+import { logApiError } from '@/lib/api/errors'
+import { getTenantConfig } from '@/lib/public-data'
+import { parseDraws } from '@/lib/domain/roulette'
 
 export async function handleBitmap(req: Request, raffleId: string): Promise<Response> {
   const r = await resolveRaffle(req, raffleId)
@@ -41,4 +44,24 @@ export async function handleRandom(req: Request, raffleId: string): Promise<Resp
   })
   if (error) return failRpc('random', error)
   return json({ numbers: data ?? [] })
+}
+
+/**
+ * Últimos giros de la ruleta (sin teléfono ni nombre completo). Solo si el cliente tiene la ruleta
+ * pública y la rifa está activa (como el selector de /ruleta); si no, 404. Solo lectura: el público no puede girar.
+ */
+export async function handleRoulette(req: Request, raffleId: string): Promise<Response> {
+  const r = await resolveRaffle(req, raffleId)
+  if (r instanceof Response) return r
+  let isPublic: boolean
+  try {
+    isPublic = (await getTenantConfig(r.tenantId)).settings.roulette_public
+  } catch (err) {
+    logApiError('roulette', err)
+    return fail('internal')
+  }
+  if (!isPublic || !r.raffle.is_active) return fail('not_found')
+  const { data, error } = await createServiceClient().rpc('public_roulette_draws', { p_raffle_id: raffleId, p_limit: 20 })
+  if (error) return failRpc('roulette', error)
+  return json({ draws: parseDraws(data) })
 }

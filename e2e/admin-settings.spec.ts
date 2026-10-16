@@ -133,6 +133,9 @@ test('sin sección Mensajes: no hay pestaña y la ruta ya no existe', async ({ p
 })
 
 test('opciones: desactivar la insignia de verificado la quita del sitio; se restaura', async ({ page }) => {
+  // public-winners.spec guarda la misma sección (Ruleta pública): el guardado reemplaza el objeto completo.
+  test.setTimeout(240_000)
+  await lockResource('demo-options', 200_000)
   let restored = false
   try {
     await page.goto('/')
@@ -183,5 +186,6 @@ test('opciones: desactivar la insignia de verificado la quita del sitio; se rest
         },
       )
     }
+    unlockResource('demo-options')
   }
 })

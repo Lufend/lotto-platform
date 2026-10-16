@@ -18,7 +18,7 @@ const BOOL_GROUPS: readonly { title: string; items: readonly { key: BoolKey; lab
     items: [
       { key: 'show_verified_badge', label: 'Mostrar insignia de verificado', hint: 'Palomita azul junto al logo del encabezado.' },
       { key: 'proof_upload_enabled', label: 'Permitir subir comprobantes', hint: 'Muestra "Sube tu pago" y el verificador acepta comprobantes.' },
-      { key: 'roulette_public', label: 'Ruleta pública', hint: 'La página de ruleta de cada rifa queda visible al público (si no, no existe).' },
+      { key: 'roulette_public', label: 'Ruleta pública', hint: 'La página /ruleta muestra al público los giros de las rifas activas (si no, no existe).' },
       { key: 'show_opportunities_in_machine', label: 'Oportunidades en la maquinita', hint: 'La maquinita de números al azar muestra también las oportunidades.' },
     ],
   },

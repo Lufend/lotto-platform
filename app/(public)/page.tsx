@@ -1,9 +1,10 @@
 import Link from 'next/link'
 import { getTenant } from '@/lib/tenant'
-import { getCovers, getTenantConfig, isRaffleClosed, listPublicRaffles, pickCurrentRaffle, type PublicRaffle } from '@/lib/public-data'
+import { getCovers, getTenantConfig, isRaffleClosed, listPublicRaffles, listWinners, pickCurrentRaffle, type PublicRaffle } from '@/lib/public-data'
 import { httpsUrlOrNull } from '@/lib/domain/url-params'
 import { CoverCarousel, type CoverItem } from '@/components/public/CoverCarousel'
 import { Faq } from '@/components/public/Faq'
+import { Winners } from '@/components/public/Winners'
 import { WhatsAppIcon, FacebookIcon, InstagramIcon } from '@/components/public/Icons'
 import { raffleDateText } from '@/components/public/raffle/RaffleInfo'
 
@@ -41,13 +42,15 @@ function RaffleCard({ raffle, covers, proofUpload }: { raffle: PublicRaffle; cov
 /**
  * Home del cliente: portadas, accesos a las rifas activas, preguntas frecuentes y contacto.
  * 0 rifas activas → aviso; 1 → portadas y botones; 2 o más → una tarjeta por rifa.
+ * Debajo: ganadores registrados y, si la ruleta es pública, el acceso a /ruleta.
  */
 export default async function HomePage() {
   const tenant = await getTenant()
-  const [config, raffles, covers] = await Promise.all([
+  const [config, raffles, covers, winners] = await Promise.all([
     getTenantConfig(tenant.id),
     listPublicRaffles(tenant.id),
     getCovers(tenant.id),
+    listWinners(tenant.id),
   ])
   const now = new Date()
   const open = raffles.filter((r) => !isRaffleClosed(r, now))
@@ -100,6 +103,14 @@ export default async function HomePage() {
           </div>
         </>
       )}
+      <Winners winners={winners} />
+      {config.settings.roulette_public && raffles.some((r) => r.is_active) ? (
+        <div className="px-4">
+          <Link href="/ruleta" className={ctaClass}>
+            VER RULETA
+          </Link>
+        </div>
+      ) : null}
       <Faq items={tenant.faq} />
       <section aria-labelledby="contact-title" className="flex flex-col items-center gap-3 px-4">
         <h2 id="contact-title" className="text-lg font-bold uppercase text-brand-text">

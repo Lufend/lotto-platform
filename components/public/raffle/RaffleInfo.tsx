@@ -5,6 +5,7 @@ import { PrizeCarousel } from './PrizeCarousel'
 import { PriceTable } from './PriceTable'
 import { PrizeHtml } from './PrizeHtml'
 import { httpsUrlOrNull } from '@/lib/domain/url-params'
+import { WinnerBanner } from '../Winners'
 
 const TZ = 'America/Mexico_City'
 
@@ -23,7 +24,7 @@ export function raffleDateText(raffle: Pick<PublicRaffle, 'date_mode' | 'draw_da
   return raffle.date_mode === 'SOLD_OUT' ? 'AL AGOTARSE LOS BOLETOS' : drawDateLabel(raffle.draw_date)
 }
 
-/** Cabecera de la lista: título, fecha, premio, precios, descripción, canal y llamado a elegir. */
+/** Cabecera de la lista: banner del ganador (si hay), título, fecha, premio, precios, descripción, canal y llamado a elegir. */
 export function RaffleInfo({
   raffle,
   packages,
@@ -37,6 +38,7 @@ export function RaffleInfo({
   const channel = httpsUrlOrNull(whatsappChannelUrl)
   return (
     <section className="flex flex-col gap-4">
+      {raffle.winner_ticket ? <WinnerBanner ticket={raffle.winner_ticket} name={raffle.winner_name} /> : null}
       <div className="flex flex-col gap-1 text-center">
         <h1 className="text-3xl font-extrabold uppercase leading-tight text-brand-text">{raffle.title}</h1>
         {date ? <p className="text-base font-bold uppercase text-neutral-900">{date}</p> : null}

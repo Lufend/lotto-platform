@@ -1,10 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
 import postgres from 'postgres'
 import { credentials, storageStatePath } from './admin-helpers'
+import { lockResource, unlockResource } from './phone-lock'
 
 // Ruleta y ganadores en la rifa demo D001. Crea un boleto pagado con un teléfono exclusivo de esta spec;
 // la limpieza borra solo lo de ese teléfono, los giros y el audit_log que el admin e2e dejó en D001
-// durante esta corrida, y restaura exactamente el ganador que D001 tenía antes.
+// durante esta corrida, y restaura exactamente el ganador que D001 tenía antes. El ganador de D001 se
+// serializa con public-winners.spec (candado 'D001-winner').
 const PHONE = '8990004141'
 const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 test.describe.configure({ mode: 'serial' })
@@ -42,7 +44,12 @@ async function cleanup() {
   }
 }
 
+let locked = false
+
 test.beforeAll(async () => {
+  test.setTimeout(240_000)
+  await lockResource('D001-winner', 200_000)
+  locked = true
   const [t] = await sql`select id from tenants where slug = 'demo'`
   tenantId = t.id
   const [r] = await sql`
@@ -84,6 +91,7 @@ test.afterAll(async () => {
     }
     await cleanup()
   } finally {
+    if (locked) unlockResource('D001-winner')
     await sql.end()
   }
 })

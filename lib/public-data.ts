@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { parseSettings, type TenantSettings } from '@/lib/tenant-settings'
 import type { PricePackage } from '@/lib/domain/pricing'
 import type { OpportunityType } from '@/lib/domain/opportunities'
+import { parseDraws, type PublicDraw } from '@/lib/domain/roulette'
 
 export type PublicRaffle = {
   id: string
@@ -29,7 +30,8 @@ export type PublicRaffle = {
   ticket_prize_image: string | null
   prize_html: string | null
   winner_name: string | null
-  winner_ticket: number | null
+  /** Número ganador con ceros a la izquierda (texto), o null. */
+  winner_ticket: string | null
   winner_image: string | null
   currency: string
 }
@@ -104,6 +106,33 @@ async function getPublicRaffleByIdImpl(tenantId: string, raffleId: string): Prom
     .maybeSingle()
   if (error) fail('la rifa', error.message)
   return (data as unknown as PublicRaffle | null) ?? null
+}
+
+export type PublicWinner = Pick<PublicRaffle, 'id' | 'code' | 'title' | 'winner_ticket' | 'winner_name'> & {
+  /** Imagen del ganador o, si no hay, la primera del premio. */
+  image: string | null
+}
+
+/** Rifas del cliente con ganador registrado (nombre ya enmascarado en BD), la de sorteo más reciente primero. */
+async function listWinnersImpl(tenantId: string): Promise<PublicWinner[]> {
+  const raffles = await listPublicRaffles(tenantId)
+  return raffles
+    .filter((r) => r.winner_ticket)
+    .map((r) => ({
+      id: r.id,
+      code: r.code,
+      title: r.title,
+      winner_ticket: r.winner_ticket,
+      winner_name: r.winner_name,
+      image: r.winner_image ?? r.prize_images?.[0] ?? null,
+    }))
+}
+
+/** Últimos giros de la ruleta (sin datos personales). Service role: `public_roulette_draws` no es anónima. */
+async function getRouletteDrawsImpl(raffleId: string): Promise<PublicDraw[]> {
+  const { data, error } = await createServiceClient().rpc('public_roulette_draws', { p_raffle_id: raffleId, p_limit: 20 })
+  if (error) fail('la ruleta', error.message)
+  return parseDraws(data)
 }
 
 async function getPricePackagesImpl(raffleId: string): Promise<PricePackage[]> {
@@ -198,8 +227,10 @@ export function pickCurrentRaffle<T extends RaffleOpenness>(raffles: T[], now: D
 // Memoización por request (React cache): Header, Footer y páginas comparten las mismas lecturas.
 export const getTenantConfig = cache(getTenantConfigImpl)
 export const listPublicRaffles = cache(listPublicRafflesImpl)
+export const listWinners = cache(listWinnersImpl)
 export const getPublicRaffleByCode = cache(getPublicRaffleByCodeImpl)
 export const getPublicRaffleById = cache(getPublicRaffleByIdImpl)
+export const getRouletteDraws = cache(getRouletteDrawsImpl)
 export const getPricePackages = cache(getPricePackagesImpl)
 export const getCovers = cache(getCoversImpl)
 export const getPaymentAccounts = cache(getPaymentAccountsImpl)
