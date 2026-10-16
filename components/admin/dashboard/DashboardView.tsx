@@ -23,14 +23,15 @@ export function DashboardView({ raffle, data, role, now }: { raffle: PanelRaffle
 
       <section aria-label="Resumen" className="space-y-3">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Vendidos" value={nf(data.paid)} hint="Pagados" />
-          <StatCard label="Apartados" value={nf(data.reserved)} />
-          <StatCard label="En revisión" value={nf(data.in_review)} />
-          {isSeller ? null : <StatCard label="Libres" value={nf(data.free)} />}
-          <StatCard label="$ Confirmado" value={formatMoney(data.confirmed_amount)} />
-          <StatCard label="$ Pendiente" value={formatMoney(data.pending_amount)} />
+          <StatCard label="Vendidos" testId="paid" value={nf(data.paid)} hint="Pagados" />
+          <StatCard label="Apartados" testId="reserved" value={nf(data.reserved)} />
+          <StatCard label="En revisión" testId="in-review" value={nf(data.in_review)} />
+          {isSeller ? null : <StatCard label="Libres" testId="free" value={nf(data.free)} />}
+          <StatCard label="$ Confirmado" testId="confirmed" value={formatMoney(data.confirmed_amount)} />
+          <StatCard label="$ Pendiente" testId="pending" value={formatMoney(data.pending_amount)} />
           <StatCard
             label="Comprobantes pendientes"
+            testId="pending-proofs"
             value={nf(data.pending_proofs)}
             href="/admin/comprobantes"
             tone={data.pending_proofs > 0 ? 'warn' : 'default'}

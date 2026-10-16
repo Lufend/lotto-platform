@@ -16,8 +16,10 @@ const asset = (t: Tenant, kind: string) =>
 async function mkPaid(t: Tenant, number: number, status = 'paid', name = 'Mariana', last = 'Hernández') {
   const phone = '77' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0')
   const [c] = await sql`insert into contacts(tenant_id, phone, name, last_name) values (${t.tenantId}, ${phone}, ${name}, ${last}) returning id`
+  // Folio con la forma real (4 letras + 6 dígitos), distinto por apartado.
+  const folio = 'MARI' + String(Math.floor(Math.random() * 1e6)).padStart(6, '0')
   const [r] = await sql`insert into reservations(tenant_id, raffle_id, contact_id, folio, idempotency_key)
-    values (${t.tenantId}, ${t.raffleId}, ${c.id}, 'MARI000001', ${randomUUID()}) returning id`
+    values (${t.tenantId}, ${t.raffleId}, ${c.id}, ${folio}, ${randomUUID()}) returning id`
   await sql`insert into tickets(raffle_id, sign, number, tenant_id, reservation_id, contact_id, status, paid_at)
     values (${t.raffleId}, 0, ${number}, ${t.tenantId}, ${r.id}, ${c.id}, ${status}, ${status === 'paid' ? new Date() : null})`
   return c.id as string
@@ -34,7 +36,23 @@ beforeAll(async () => {
   await sql`insert into members(user_id, tenant_id, role) values (${adminA.id}, ${a.tenantId}, 'admin'), (${adminB.id}, ${b.tenantId}, 'admin'), (${adminA.id}, ${empty.tenantId}, 'admin')`
   await sql`insert into members(user_id, tenant_id, role, seller_id)
     select ${sellerU.id}, ${a.tenantId}, 'seller', id from sellers where tenant_id = ${a.tenantId} limit 1`
+  // Boletos de la rifa de `a` que usan las pruebas (cada prueba corre sola con esto): 11, 22, 33 pagados; 44 apartado.
+  await mkPaid(a, 11)
+  await mkPaid(a, 22)
+  await mkPaid(a, 33)
+  await mkPaid(a, 44, 'reserved')
 })
+
+/** Gira como `userId` y confirma (fuera de la transacción de rollback de asUser). */
+async function spinCommitted(userId: string, raffleId: string): Promise<any> {
+  const claims = JSON.stringify({ sub: userId, role: 'authenticated' })
+  return sql.begin(async (tx) => {
+    await tx.unsafe('set local role authenticated')
+    await tx`select set_config('request.jwt.claims', ${claims}, true)`
+    const [{ r }] = await tx`select admin_roulette_spin(${raffleId}) as r`
+    return r
+  })
+}
 
 afterAll(async () => {
   for (const t of [a, b, empty]) await t.cleanup()
@@ -53,12 +71,11 @@ describe('admin_roulette_spin', () => {
   })
 
   test('300 giros con 3 pagados: salen los 3 (≥ 50 c/u), una fila por giro, solo pagados', async () => {
-    await mkPaid(a, 11)
-    await mkPaid(a, 22)
-    await mkPaid(a, 33)
-    await mkPaid(a, 44, 'reserved')
     const counts = new Map<number, number>()
     const res = await asUser(adminA.id, async (tx) => {
+      // Conteos relativos (otras pruebas pueden haber dejado giros confirmados en la misma rifa).
+      const [{ n0 }] = await tx`select count(*)::int as n0 from roulette_draws where raffle_id = ${a.raffleId}`
+      const [{ au0 }] = await tx`select count(*)::int as au0 from audit_log where tenant_id = ${a.tenantId} and action = 'roulette_spin'`
       const out: any[] = []
       for (let i = 0; i < 300; i++) {
         const [{ r }] = await tx`select admin_roulette_spin(${a.raffleId}) as r`
@@ -67,7 +84,7 @@ describe('admin_roulette_spin', () => {
       await tx.unsafe('reset role')
       const [{ n }] = await tx`select count(*)::int as n from roulette_draws where raffle_id = ${a.raffleId}`
       const [{ au }] = await tx`select count(*)::int as au from audit_log where tenant_id = ${a.tenantId} and action = 'roulette_spin'`
-      return { out, n, au }
+      return { out, n: n - n0, au: au - au0 }
     })
     for (const r of res.out) counts.set(r.number, (counts.get(r.number) ?? 0) + 1)
     expect([...counts.keys()].sort()).toEqual([11, 22, 33])
@@ -152,13 +169,8 @@ describe('admin_set_winner / admin_clear_winner', () => {
     const t = await createTenant()
     try {
       const cid = await mkPaid(t, 5)
-      const claims = JSON.stringify({ sub: adminA.id, role: 'authenticated' })
       await sql`insert into members(user_id, tenant_id, role) values (${adminA.id}, ${t.tenantId}, 'admin')`
-      await sql.begin(async (tx) => {
-        await tx.unsafe('set local role authenticated')
-        await tx`select set_config('request.jwt.claims', ${claims}, true)`
-        await tx`select admin_roulette_spin(${t.raffleId})`
-      })
+      await spinCommitted(adminA.id, t.raffleId)
       await sql`delete from tickets where raffle_id = ${t.raffleId}`
       await sql`delete from reservations where raffle_id = ${t.raffleId}`
       await sql`delete from contacts where id = ${cid}`
@@ -184,18 +196,56 @@ describe('admin_set_winner / admin_clear_winner', () => {
   })
 })
 
+describe('superadmin de plataforma y otro cliente', () => {
+  test('el superadmin gira, registra y quita el ganador en cualquier cliente; un admin no toca otro cliente', async () => {
+    const su = await createUser()
+    users.push(su)
+    await sql`insert into members(user_id, tenant_id, role) values (${su.id}, null, 'superadmin')`
+    const r = await asUser(su.id, async (tx) => {
+      const [{ s }] = await tx`select admin_roulette_spin(${a.raffleId}) as s`
+      const [{ w }] = await tx`select admin_set_winner(${a.raffleId}, 22, 0, 'roulette') as w`
+      await tx`select admin_clear_winner(${a.raffleId})`
+      await tx.unsafe('reset role')
+      const [row] = await tx`select winner_ticket from raffles where id = ${a.raffleId}`
+      const [d] = await tx`select created_by from roulette_draws where id = ${s.draw_id}`
+      return { s, w, row, d }
+    })
+    expect([11, 22, 33]).toContain(r.s.number)
+    expect(r.d.created_by).toBe(su.id)
+    expect(r.w).toMatchObject({ sold: true, winner_ticket: '00022', winner_name: 'Mar*** Her***' })
+    expect(r.row.winner_ticket).toBeNull()
+    // Admin de a sobre la rifa de b (y viceversa): forbidden en girar, registrar y quitar.
+    for (const [user, raffleId] of [[adminA.id, b.raffleId], [adminB.id, a.raffleId]] as const) {
+      await expect(asUser(user, (tx) => tx`select admin_roulette_spin(${raffleId})`)).rejects.toThrow(/forbidden/)
+      await expect(asUser(user, (tx) => tx`select admin_set_winner(${raffleId}, 1, 0, 'manual')`)).rejects.toThrow(/forbidden/)
+      await expect(asUser(user, (tx) => tx`select admin_clear_winner(${raffleId})`)).rejects.toThrow(/forbidden/)
+    }
+  })
+})
+
 describe('public_roulette_draws', () => {
   test('solo service_role; no expone teléfono ni nombre completo; respeta límite', async () => {
     const [p] = await sql`select has_function_privilege('anon', 'public_roulette_draws(uuid, int)', 'execute') as anon,
       has_function_privilege('authenticated', 'public_roulette_draws(uuid, int)', 'execute') as auth,
       has_function_privilege('service_role', 'public_roulette_draws(uuid, int)', 'execute') as svc`
     expect(p).toMatchObject({ anon: false, auth: false, svc: true })
-    const [{ r }] = await sql`select public_roulette_draws(${a.raffleId}, 1) as r`
-    expect(r).toHaveLength(1) // los giros de 300 se revirtieron; queda 1 de los 2 concurrentes (limit 1)
-    const [{ all }] = await sql`select jsonb_array_length(public_roulette_draws(${a.raffleId}, 20)) as all`
-    expect(all).toBe(2)
-    expect(Object.keys(r[0]).sort()).toEqual(['created_at', 'holder_masked', 'number', 'sign'])
-    const text = JSON.stringify(r)
-    expect(text).not.toMatch(/Mariana|Hernández|77\d{8}/)
+    // Rifa propia con exactamente 2 giros confirmados (no depende de lo que dejaron otras pruebas).
+    const t = await createTenant()
+    try {
+      await sql`insert into members(user_id, tenant_id, role) values (${adminA.id}, ${t.tenantId}, 'admin')`
+      await mkPaid(t, 9)
+      await spinCommitted(adminA.id, t.raffleId)
+      await spinCommitted(adminA.id, t.raffleId)
+      const [{ r }] = await sql`select public_roulette_draws(${t.raffleId}, 1) as r`
+      expect(r).toHaveLength(1)
+      const [{ all }] = await sql`select jsonb_array_length(public_roulette_draws(${t.raffleId}, 20)) as all`
+      expect(all).toBe(2)
+      expect(Object.keys(r[0]).sort()).toEqual(['created_at', 'holder_masked', 'number', 'sign'])
+      expect(r[0]).toMatchObject({ number: 9, sign: 0, holder_masked: 'Mar*** Her***' })
+      const text = JSON.stringify(r)
+      expect(text).not.toMatch(/Mariana|Hernández|77\d{8}/)
+    } finally {
+      await t.cleanup()
+    }
   })
 })

@@ -1,31 +1,25 @@
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
 import { storageStatePath } from './admin-helpers'
+import { demoTenantId, sql } from './db'
 import { lockResource, unlockResource } from './phone-lock'
+import { withTestIp } from './test-ip'
 
 // Configuración del cliente demo. Si una prueba falla a medias, `finally` restaura por el panel
 // (Server Action → updateTag invalida la caché pública); solo si eso falla se restaura por SQL y se
 // hace un guardado trivial de la sección para invalidar la caché. El color se serializa con smoke.spec (candado
-// 'demo-theme'). Capturas 1280x800 solo con SHOTS=1.
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
+// 'demo-theme'; la instantánea del color se toma ya con el candado). Capturas 1280x800 solo con SHOTS=1.
 const SHOTS = process.env.SHOTS === '1'
 const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-15-plan-3-panel')
 const ORIGINAL_COLOR = '#CB3C35'
 
 test.describe.configure({ mode: 'serial' })
-test.use({ storageState: storageStatePath('admin') })
+test.use({ storageState: storageStatePath('admin'), ...withTestIp('admin-settings') })
 
 let tenantId = ''
-let original: { brand_color: string | null; invert_color: boolean }
 
 test.beforeAll(async () => {
-  const [t] = await sql`select id, brand_color, invert_color from tenants where slug = 'demo'`
-  tenantId = t.id
-  original = { brand_color: t.brand_color, invert_color: t.invert_color }
-})
-test.afterAll(async () => {
-  await sql.end()
+  tenantId = await demoTenantId()
 })
 
 const brandVar = (page: Page) =>
@@ -65,7 +59,11 @@ async function restore(page: Page, path: string, viaUi: () => Promise<void>, via
 test('marca: color con vista previa y advertencia de contraste; el sitio público usa el nuevo color', async ({ page }) => {
   await lockResource('demo-theme')
   let restored = false
+  let original: { brand_color: string | null; invert_color: boolean } | null = null
   try {
+    // Instantánea tras el candado: smoke.spec no cambia el color, pero así nunca se lee a mitad de otro cambio.
+    const [t] = await sql`select brand_color, invert_color from tenants where id = ${tenantId}`
+    original = { brand_color: t.brand_color, invert_color: t.invert_color }
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/admin/configuracion/marca')
     await expect(page.getByRole('heading', { name: 'Configuración', level: 1 })).toBeVisible()
@@ -103,18 +101,19 @@ test('marca: color con vista previa y advertencia de contraste; el sitio públic
     await page.goto('/')
     expect(await brandVar(page)).toBe(ORIGINAL_COLOR)
   } finally {
-    if (!restored) {
+    if (!restored && original) {
+      const snap = original
       await restore(
         page,
         '/admin/configuracion/marca',
         async () => {
           await page.goto('/admin/configuracion/marca')
-          await page.getByLabel('Color (hex)').fill(original.brand_color ?? ORIGINAL_COLOR)
-          await page.getByLabel('Texto oscuro').setChecked(original.invert_color)
+          await page.getByLabel('Color (hex)').fill(snap.brand_color ?? ORIGINAL_COLOR)
+          await page.getByLabel('Texto oscuro').setChecked(snap.invert_color)
           await save(page)
         },
         async () => {
-          await sql`update tenants set brand_color = ${original.brand_color ?? ORIGINAL_COLOR}, invert_color = ${original.invert_color}
+          await sql`update tenants set brand_color = ${snap.brand_color ?? ORIGINAL_COLOR}, invert_color = ${snap.invert_color}
                     where id = ${tenantId}`
         },
       )

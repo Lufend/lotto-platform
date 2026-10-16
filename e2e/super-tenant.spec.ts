@@ -1,13 +1,16 @@
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import postgres from 'postgres'
-import { credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
+import { credentials, hasCredentials, PLATFORM_URL, PROXY_CACHE_LOCK, submitLogin } from './admin-helpers'
+import { lockResource, unlockResource } from './phone-lock'
+import { withSql } from './db'
+import { clearIpLimits, testIp, withTestIp } from './test-ip'
 
 // Detalle de cliente (superadmin) sobre un cliente creado aquí por SQL: `e2e6-<rand>` (host
 // `e2e6-<rand>.localhost`), rifa T001 con un boleto apartado y el usuario E2E "outsider" como administrador.
-// Dominios (agregar / no quitar el principal / quitar) → suspender → su admin no puede marcar pagado ni
-// invitar ("Este sitio está suspendido") → el sitio muestra "Sitio en mantenimiento" → activar.
+// Dominios (agregar / verificar sin Vercel / hacer principal y regresar / no quitar el principal / quitar) →
+// suspender → su admin no puede marcar pagado ni invitar ("Este sitio está suspendido") → el sitio muestra
+// "Sitio en mantenimiento" → activar → su admin ya marca pagado.
 // La caché del resolver (60 s, en el proxy) se vacía con la ruta de desarrollo POST /__dev/tenant-cache.
 // Limpieza: solo este cliente, por id (cascada: dominios, rifa, boletos, membresía, auditoría), en `finally`.
 const SHOTS = process.env.SHOTS === '1'
@@ -23,14 +26,7 @@ const SUSPENDED = 'Este sitio está suspendido'
 // Primera compilación de rutas en `next dev`.
 const SLOW = { timeout: 45_000 }
 
-async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
-  const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1, onnotice: () => {} })
-  try {
-    return await fn(sql)
-  } finally {
-    await sql.end()
-  }
-}
+test.use(withTestIp('super-tenant'))
 
 /** Cliente de prueba con rifa T001 (100 boletos, 3 dígitos), el boleto 007 apartado y el outsider como admin. */
 async function createTestTenant(): Promise<string> {
@@ -77,12 +73,14 @@ async function confirmIn(page: Page, title: string, button: string) {
   return dlg
 }
 
-test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede escribir) y activar', async ({ browser, request }) => {
+test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede escribir) y activar', async ({ browser, request }, info) => {
   test.skip(!hasCredentials('super') || !hasCredentials('outsider'), 'Sin usuarios E2E: ejecuta npm run e2e:users')
   test.setTimeout(150_000)
   let tenantId: string | null = null
-  const superCtx = await browser.newContext({ baseURL: PLATFORM_URL })
-  const adminCtx = await browser.newContext({ baseURL: SITE })
+  let proxyLocked = false
+  const ips = [testIp('super-tenant-super', info), testIp('super-tenant-admin', info)]
+  const superCtx = await browser.newContext({ baseURL: PLATFORM_URL, extraHTTPHeaders: { 'x-forwarded-for': ips[0] } })
+  const adminCtx = await browser.newContext({ baseURL: SITE, extraHTTPHeaders: { 'x-forwarded-for': ips[1] } })
   try {
     tenantId = await createTestTenant()
 
@@ -123,6 +121,21 @@ test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede
     await expect(sp.getByText('Ese dominio ya está registrado o no es válido.')).toBeVisible()
     await sp.getByLabel('Nuevo dominio').fill('')
 
+    // Verificar (verifyDomain): sin Vercel en dev no se puede comprobar y el dominio sigue sin verificar.
+    await sp.getByRole('button', { name: `Verificar ${EXTRA}` }).click()
+    await expect(sp.getByText('Vercel no está configurado en este entorno (sin VERCEL_API_TOKEN); no se puede comprobar.')).toBeVisible()
+    await expect(extraRow).toContainText('Sin verificar')
+    const primaries = () =>
+      withSql(async (sql) => (await sql`select domain from tenant_domains where tenant_id = ${tenantId} and is_primary`).map((d) => d.domain))
+    // Hacer principal (setPrimaryDomain): el extra pasa a ser el único principal; luego se regresa al de desarrollo.
+    await sp.getByRole('button', { name: `Hacer principal ${EXTRA}` }).click()
+    await expect(sp.getByText(`${EXTRA} es ahora el dominio principal.`)).toBeVisible()
+    await expect(extraRow).toContainText('Principal')
+    expect(await primaries()).toEqual([EXTRA])
+    await sp.getByRole('button', { name: `Hacer principal ${SLUG}.localhost` }).click()
+    await expect(sp.getByText(`${SLUG}.localhost es ahora el dominio principal.`)).toBeVisible()
+    expect(await primaries()).toEqual([`${SLUG}.localhost`])
+
     // El principal no se puede quitar (mensaje claro); el extra sí.
     await sp.getByRole('button', { name: `Quitar ${SLUG}.localhost` }).click()
     const dlg = await confirmIn(sp, 'Quitar dominio', 'Quitar')
@@ -142,6 +155,9 @@ test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede
     await users.goto('/admin/configuracion/usuarios')
     await expect(users.getByRole('heading', { name: 'Invitar usuario' })).toBeVisible(SLOW)
     // Caché del resolver recién llenada como "activo": la ventana de ≤ 60 s en que el proxy aún deja pasar.
+    // Con el candado `proxy-cache` ninguna otra spec vacía la caché (global) hasta probar las dos escrituras.
+    await lockResource(PROXY_CACHE_LOCK)
+    proxyLocked = true
     await clearResolverCache(request)
     await ap.reload()
     await ap.getByRole('checkbox', { name: 'Seleccionar 007' }).check()
@@ -160,6 +176,8 @@ test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede
     await expect(ap.getByText(SUSPENDED).first()).toBeVisible()
     await users.getByRole('button', { name: 'Invitar' }).click()
     await expect(users.getByText(SUSPENDED).first()).toBeVisible()
+    unlockResource(PROXY_CACHE_LOCK)
+    proxyLocked = false
     await withSql(async (sql) => {
       const [k] = await sql`select status from tickets where tenant_id = ${tenantId} and number = ${NUMBER}`
       expect(k.status).toBe('reserved')
@@ -184,9 +202,22 @@ test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede
     expect(res?.status()).toBe(200)
     await expect(site).toHaveTitle(NAME)
     await expect(site.getByText('Sitio en mantenimiento')).toHaveCount(0)
+
+    // Activo de nuevo: su admin sí escribe (la misma acción que antes se rechazó ahora marca el boleto pagado).
+    await ap.reload()
+    await ap.getByRole('checkbox', { name: 'Seleccionar 007' }).check()
+    await ap.getByRole('toolbar', { name: 'Acciones con la selección' }).getByRole('button', { name: 'Marcar pagado' }).click()
+    await ap.getByRole('dialog').getByRole('button', { name: 'Confirmar pago' }).click()
+    await expect(ap.getByText('1 boleto marcado como pagado.')).toBeVisible(SLOW)
+    await withSql(async (sql) => {
+      const [k] = await sql`select status from tickets where tenant_id = ${tenantId} and number = ${NUMBER}`
+      expect(k.status).toBe('paid')
+    })
   } finally {
+    if (proxyLocked) unlockResource(PROXY_CACHE_LOCK)
     await superCtx.close()
     await adminCtx.close()
     await deleteTestTenant(tenantId)
+    for (const ip of ips) await clearIpLimits(ip)
   }
 })

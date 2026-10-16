@@ -1,25 +1,23 @@
-import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { test, expect } from '@playwright/test'
-import { createClient } from '@supabase/supabase-js'
-import postgres from 'postgres'
 import { clearProxyCache, storageStatePath } from './admin-helpers'
+import { demoTenantId, serviceClient, sql } from './db'
+import { makeTestJpeg } from './platform-helpers'
+import { withTestIp } from './test-ip'
 
 // Rifa y teléfono exclusivos de esta spec: la limpieza borra solo la rifa E2E01 (por id), lo de este
 // teléfono en el cliente demo y las imágenes que la prueba subió.
 const CODE = 'E2E01'
 const PHONE = '8990006606'
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
-const storage = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-}).storage.from('public-assets')
+const storage = serviceClient().storage.from('public-assets')
 
 test.describe.configure({ mode: 'serial' })
-test.use({ storageState: storageStatePath('admin') })
+test.use({ storageState: storageStatePath('admin'), ...withTestIp('admin-raffles') })
 
 let tenantId = ''
 let raffleId = ''
 let state = 'JALISCO'
+let jpeg: Buffer
 const uploaded: string[] = []
 
 async function deleteRaffle(id: string) {
@@ -39,15 +37,15 @@ async function cleanup() {
   if (uploaded.length) await storage.remove(uploaded.splice(0))
 }
 
-test.beforeAll(async () => {
-  const [t] = await sql`select id, allowed_states from tenants where slug = 'demo'`
-  tenantId = t.id
+test.beforeAll(async ({ browser }) => {
+  tenantId = await demoTenantId()
+  const [t] = await sql`select allowed_states from tenants where id = ${tenantId}`
   if (t.allowed_states?.length) state = t.allowed_states[0]
+  jpeg = await makeTestJpeg(browser)
   await cleanup()
 })
 test.afterAll(async () => {
   await cleanup()
-  await sql.end()
 })
 
 /** Ruta en el bucket a partir de la URL pública (`…/public-assets/<ruta>`). */
@@ -75,7 +73,7 @@ test('crea la rifa E2E01 con 2 paquetes y una imagen; aparece en la lista y en e
   await page.getByLabel('A la venta').check()
 
   await page.getByRole('tab', { name: 'Premio' }).click()
-  await page.getByLabel('Subir imágenes del premio').setInputFiles(path.join(__dirname, 'fixtures', 'comprobante.jpg'))
+  await page.getByLabel('Subir imágenes del premio').setInputFiles({ name: 'premio.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   const img = page.getByRole('img', { name: 'Imagen del premio 1' })
   await expect(img).toBeVisible({ timeout: 20_000 })
   const src = (await img.getAttribute('src'))!

@@ -1,20 +1,22 @@
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
 import { credentials, storageStatePath } from './admin-helpers'
+import { demoTenantId, freeNumbers, sql } from './db'
+import { withTestIp } from './test-ip'
 import { unpaidExpiryText } from '../lib/domain/reserve-ui'
 
 // Teléfono exclusivo de esta spec. La limpieza borra solo lo de este teléfono en el cliente demo (boletos,
 // liberados, reservas, contacto) y las filas de audit_log que esta corrida dejó en la rifa D001.
 const PHONE = '8990007777'
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('admin-tickets'))
 
 let tenantId = ''
 let adminUserId: string | null = null
 let raffle: { id: string; start_from: number; total_tickets: number; digits: number; reservation_minutes: number | null }
 let state = 'JALISCO'
 let nums: number[] = []
-const startedAt = new Date()
+/** `now()` de la BD al empezar (no el reloj del runner): la limpieza de auditoría solo toca lo de esta corrida. */
+let startedAt: Date | null = null
 
 const pad = (n: number) => String(n).padStart(raffle.digits, '0')
 
@@ -24,7 +26,7 @@ async function cleanup() {
   if (ids.length) {
     const res = await sql`select id from reservations where tenant_id = ${tenantId} and contact_id = any(${ids})`
     const resIds = res.map((r) => r.id as string)
-    if (adminUserId && resIds.length) {
+    if (adminUserId && startedAt && resIds.length) {
       const touched = await sql`
         select distinct number from (
           select number from tickets where reservation_id = any(${resIds})
@@ -46,23 +48,19 @@ async function cleanup() {
 }
 
 test.beforeAll(async () => {
-  const [t] = await sql`select id, allowed_states from tenants where slug = 'demo'`
-  tenantId = t.id
-  if (t.allowed_states?.length) state = t.allowed_states[0]
+  tenantId = await demoTenantId()
+  const [clock] = await sql`select now() as now, allowed_states from tenants where id = ${tenantId}`
+  startedAt = clock.now as Date
+  if (clock.allowed_states?.length) state = clock.allowed_states[0]
   const [r] = await sql`select id, start_from, total_tickets, digits, reservation_minutes from raffles where tenant_id = ${tenantId} and code = 'D001'`
   raffle = r as typeof raffle
   const [u] = await sql`select id from auth.users where email = ${credentials('admin').email}`
   adminUserId = (u?.id as string) ?? null
   await cleanup()
-  const free = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit 4`
-  nums = free.map((f) => f.n as number).sort((a, b) => a - b)
+  nums = await freeNumbers(raffle, 4)
 })
 test.afterAll(async () => {
   await cleanup()
-  await sql.end()
 })
 
 const rowBoxes = (page: Page) => page.getByRole('checkbox', { name: /^Seleccionar \d/ })

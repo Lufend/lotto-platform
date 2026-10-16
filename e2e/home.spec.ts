@@ -1,17 +1,13 @@
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
-import { config } from 'dotenv'
-import postgres from 'postgres'
-
-config({ path: '.env.test', quiet: true })
+import { createSiteTenant, sql } from './db'
+import { deleteTestTenant } from './platform-helpers'
+import { withTestIp } from './test-ip'
 
 const SHOTS = process.env.SHOTS === '1'
 const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-16-plan-4-ruleta-ganadores-superadmin')
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 
-test.afterAll(async () => {
-  await sql.end()
-})
+test.use(withTestIp('home'))
 
 // Otras specs (o el usuario) pueden tener una segunda rifa activa en demo: entonces el inicio muestra
 // tarjetas ("VER BOLETOS") en lugar de los botones de una sola rifa ("VER DISPONIBLES").
@@ -32,7 +28,8 @@ test('home del cliente demo: estructura pública', async ({ page }) => {
 })
 
 // Sin JS React no revela los límites de Suspense (limitación del streaming de Next), así que se
-// verifica la regla CSS que oculta el splash sola: se inyecta un clon y se espera a que termine.
+// verifica la regla CSS que oculta el splash sola: se inyecta un clon y se lleva su animación CSS al
+// final (Web Animations), sin esperar los 3 s reales.
 test('el splash se oculta solo por CSS a los 3 s (sin depender de JS)', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => {
@@ -41,13 +38,24 @@ test('el splash se oculta solo por CSS a los 3 s (sin depender de JS)', async ({
     d.className = 'splash fixed inset-0 z-50 bg-white'
     document.body.appendChild(d)
   })
-  await expect(page.locator('#splash-probe')).toBeVisible()
-  await page.waitForTimeout(3600)
-  const st = await page.locator('#splash-probe').evaluate((el) => {
-    const c = getComputedStyle(el)
-    return { v: c.visibility, p: c.pointerEvents, o: c.opacity }
+  const probe = page.locator('#splash-probe')
+  await expect(probe).toBeVisible()
+  const st = await probe.evaluate((el) => {
+    const [anim] = el.getAnimations()
+    const timing = anim.effect!.getComputedTiming()
+    const style = () => {
+      const c = getComputedStyle(el)
+      return { v: c.visibility, p: c.pointerEvents, o: c.opacity }
+    }
+    anim.pause()
+    anim.currentTime = 2900 // aún dentro del retraso de 3 s: visible
+    const before = style()
+    anim.currentTime = Number(timing.endTime) // fin (3 s + 0.3 s) con fill forwards
+    return { delay: timing.delay, before, after: style() }
   })
-  expect(st).toEqual({ v: 'hidden', p: 'none', o: '0' })
+  expect(st.delay).toBe(3000)
+  expect(st.before).toEqual({ v: 'visible', p: 'auto', o: '1' })
+  expect(st.after).toEqual({ v: 'hidden', p: 'none', o: '0' })
 })
 
 test('tema claro aunque el dispositivo esté en modo oscuro', async ({ page }) => {
@@ -65,49 +73,49 @@ test('tema claro aunque el dispositivo esté en modo oscuro', async ({ page }) =
 })
 
 /**
- * Segunda rifa activa (fixture del cliente demo, borrada por id): el inicio muestra una tarjeta por
- * rifa, cada una con su portada y el botón "-VER BOLETOS-". Sorteo antes que D001 para que la rifa
- * "actual" (encabezado, otras specs) siga siendo D001.
+ * Varias rifas activas en un cliente propio `e2e-<rand>` (no en demo, para no cambiar el inicio que ven las
+ * demás specs): el inicio muestra una tarjeta por rifa, cada una con su portada y el botón "-VER BOLETOS-".
+ * Limpieza: el cliente por id (cascada) en afterAll.
  */
 test.describe('varias rifas activas', () => {
   test.describe.configure({ mode: 'serial' })
-  let raffleId: string | null = null
-  let coverId: string | null = null
+  let site: { id: string; slug: string; site: string } | null = null
 
   test.beforeAll(async () => {
-    const [tenant] = await sql`select id from tenants where slug = 'demo'`
-    await sql`delete from raffles where tenant_id = ${tenant.id} and code = 'DMULTI'`
-    const [r] = await sql`
-      insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, is_active, is_ready_for_sale)
-      values (${tenant.id}, 'DMULTI', 'Rifa multi', 'Rifa multi', 100, 3, 1, now() + interval '20 days', true, true)
-      returning id`
-    raffleId = r.id
-    await sql`insert into raffle_price_packages (tenant_id, raffle_id, qty, total) values (${tenant.id}, ${r.id}, 1, 59)`
-    const [c] = await sql`
-      insert into covers (tenant_id, image_url, raffle_id, sort_order)
-      values (${tenant.id}, 'http://demo.localhost:3000/file.svg', ${r.id}, 999)
-      returning id`
-    coverId = c.id
+    site = await createSiteTenant('Rifas Multi E2E')
+    const tid = site.id
+    await sql.begin(async (tx) => {
+      for (const [code, title, days] of [['M001', 'Rifa principal', 30], ['DMULTI', 'Rifa multi', 20]] as const) {
+        const [r] = await tx<{ id: string }[]>`
+          insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, is_active, is_ready_for_sale)
+          values (${tid}, ${code}, ${title}, ${title}, 100, 3, 1, now() + make_interval(days => ${days}), true, true)
+          returning id`
+        await tx`insert into raffle_price_packages (tenant_id, raffle_id, qty, total) values (${tid}, ${r.id}, 1, 59)`
+        if (code === 'DMULTI') {
+          await tx`insert into covers (tenant_id, image_url, raffle_id, sort_order)
+            values (${tid}, ${`${site!.site}/file.svg`}, ${r.id}, 1)`
+        }
+      }
+    })
   })
 
   test.afterAll(async () => {
-    if (coverId) await sql`delete from covers where id = ${coverId}`
-    if (raffleId) await sql`delete from raffles where id = ${raffleId}`
+    if (site) await deleteTestTenant(site.id)
   })
 
   test('el inicio muestra una tarjeta por rifa con su portada y botones', async ({ page }) => {
     for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(size)
-      await page.goto('/')
+      await page.goto(`${site!.site}/`)
       const cards = page.getByRole('region', { name: 'Rifas activas' }).getByRole('article')
+      await expect(cards).toHaveCount(2)
       const multi = cards.filter({ has: page.getByRole('heading', { name: 'Rifa multi', exact: true }) })
       await expect(multi).toHaveCount(1)
-      expect(await cards.count()).toBeGreaterThanOrEqual(2)
       await expect(multi.getByRole('link', { name: '-VER BOLETOS-', exact: true })).toHaveAttribute('href', '/DMULTI-lista')
       await expect(multi.getByRole('link', { name: 'VER BOLETOS', exact: true })).toHaveAttribute('href', '/DMULTI-lista')
       await expect(multi.getByRole('link', { name: 'SUBE TU PAGO' })).toHaveAttribute('href', '/DMULTI-verificador')
-      const demo = cards.filter({ has: page.getByRole('heading', { name: 'Rifa demo', exact: true }) })
-      await expect(demo.getByRole('link', { name: 'VER BOLETOS', exact: true })).toHaveAttribute('href', '/D001-lista')
+      const main = cards.filter({ has: page.getByRole('heading', { name: 'Rifa principal', exact: true }) })
+      await expect(main.getByRole('link', { name: 'VER BOLETOS', exact: true })).toHaveAttribute('href', '/M001-lista')
       await expect(page.getByRole('link', { name: 'VER DISPONIBLES' })).toHaveCount(0)
       // Lado a lado en escritorio, apiladas en celular.
       const [a, b] = [await cards.nth(0).boundingBox(), await cards.nth(1).boundingBox()]

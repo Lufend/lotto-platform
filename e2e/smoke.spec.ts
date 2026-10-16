@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { lockResource, unlockResource } from './phone-lock'
+import { withTestIp } from './test-ip'
+
+test.use(withTestIp('smoke'))
 
 test('resuelve el cliente demo y aplica su tema', async ({ page }) => {
   // admin-settings.spec cambia el color de marca un momento y lo restaura.

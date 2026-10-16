@@ -1,102 +1,63 @@
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
-import { credentials, storageStatePath } from './admin-helpers'
-import { lockResource, unlockResource } from './phone-lock'
+import { storageStatePath } from './admin-helpers'
+import { demoTenantId, sql } from './db'
+import { withTestIp } from './test-ip'
 
-// Ruleta y ganadores en la rifa demo D001. Crea un boleto pagado con un teléfono exclusivo de esta spec;
-// la limpieza borra solo lo de ese teléfono, los giros y el audit_log que el admin e2e dejó en D001
-// durante esta corrida (desde el `now()` de la BD tomado tras el candado: no se usa el reloj del runner), y restaura exactamente el ganador que D001 tenía antes. El ganador de D001 se
-// serializa con public-winners.spec (candado 'D001-winner').
+// Ruleta y ganadores sobre una rifa fija de esta spec en el cliente demo: DRULETA (inactiva, no se ve en el
+// sitio), 100 boletos, con UN solo boleto pagado (el de esta spec). Así el giro siempre cae en ese boleto y
+// las aserciones del titular son deterministas; no comparte boletos ni ganador con otras specs (D001 queda
+// intacta). Limpieza: la rifa por id (cascada: boletos, apartados, giros, paquetes), su auditoría y el
+// contacto de prueba.
 const PHONE = '8990004141'
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
+const CODE = 'DRULETA'
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('admin-roulette'))
 
 let tenantId = ''
-let adminUserId: string | null = null
-let raffle: { id: string; start_from: number; total_tickets: number; digits: number }
-let saved: { winner_ticket: string | null; winner_name: string | null; winner_image: string | null } | null = null
-let paidNumber = 0
-let freeNumber = 0
+const raffle = { id: '', start_from: 1, total_tickets: 100, digits: 3 }
+const paidNumber = 37
+const freeNumber = 58
 let masked = ''
-/** `now()` de la BD al tomar el candado (null = aún no; la limpieza por tiempo se omite). */
-let startedAt: Date | null = null
 
 const pad = (n: number) => String(n).padStart(raffle.digits, '0')
 /** El teléfono con cualquier formato (norte o centro). */
 const phoneRe = () => new RegExp(PHONE.split('').join('\\D*'))
 
 async function cleanup() {
-  if (adminUserId && startedAt) {
-    await sql`
-      delete from roulette_draws
-      where tenant_id = ${tenantId} and raffle_id = ${raffle.id} and created_by = ${adminUserId} and created_at >= ${startedAt}`
-    await sql`
-      delete from audit_log
-      where tenant_id = ${tenantId} and entity = 'raffle' and entity_id = ${raffle.id} and user_id = ${adminUserId}
-        and created_at >= ${startedAt} and action in ('roulette_spin', 'set_winner', 'clear_winner')`
+  const old = await sql<{ id: string }[]>`select id from raffles where tenant_id = ${tenantId} and code = ${CODE}`
+  for (const r of old) {
+    await sql`delete from audit_log where tenant_id = ${tenantId} and entity = 'raffle' and entity_id = ${r.id}`
+    await sql`delete from raffles where tenant_id = ${tenantId} and id = ${r.id}`
   }
-  const contacts = await sql`select id from contacts where tenant_id = ${tenantId} and phone = ${PHONE}`
-  const ids = contacts.map((c) => c.id as string)
-  if (ids.length) {
-    await sql`delete from roulette_draws where tenant_id = ${tenantId} and contact_id = any(${ids})`
-    await sql`delete from tickets where tenant_id = ${tenantId} and contact_id = any(${ids})`
-    await sql`delete from reservations where tenant_id = ${tenantId} and contact_id = any(${ids})`
-    await sql`delete from contacts where tenant_id = ${tenantId} and id = any(${ids})`
-  }
+  await sql`delete from contacts where tenant_id = ${tenantId} and phone = ${PHONE}`
 }
 
-let locked = false
-
 test.beforeAll(async () => {
-  test.setTimeout(240_000)
-  await lockResource('D001-winner', 200_000)
-  locked = true
-  const [clock] = await sql`select now() as now`
-  startedAt = clock.now as Date
-  const [t] = await sql`select id from tenants where slug = 'demo'`
-  tenantId = t.id
-  const [r] = await sql`
-    select id, start_from, total_tickets, digits, is_sign, winner_ticket, winner_name, winner_image
-    from raffles where tenant_id = ${tenantId} and code = 'D001'`
-  raffle = { id: r.id, start_from: r.start_from, total_tickets: r.total_tickets, digits: r.digits }
-  expect(r.is_sign, 'D001 no es por signo').toBe(false)
-  saved = { winner_ticket: r.winner_ticket, winner_name: r.winner_name, winner_image: r.winner_image }
-  const [u] = await sql`select id from auth.users where email = ${credentials('admin').email}`
-  adminUserId = (u?.id as string) ?? null
+  tenantId = await demoTenantId()
   await cleanup()
-
-  const free = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit 2`
-  ;[paidNumber, freeNumber] = free.map((f) => f.n as number)
-
-  const [contact] = await sql`
-    insert into contacts (tenant_id, phone, name, last_name, state)
-    values (${tenantId}, ${PHONE}, 'PRUEBA', 'RULETA', 'JALISCO') returning id`
-  const [res] = await sql`
-    insert into reservations (tenant_id, raffle_id, contact_id, idempotency_key)
-    values (${tenantId}, ${raffle.id}, ${contact.id}, gen_random_uuid()) returning id`
-  await sql`
-    insert into tickets (raffle_id, sign, number, tenant_id, reservation_id, contact_id, status, paid_at)
-    values (${raffle.id}, 0, ${paidNumber}, ${tenantId}, ${res.id}, ${contact.id}, 'paid', now())`
-  const [m] = await sql`select btrim(mask_name('PRUEBA') || ' ' || mask_name('RULETA')) as v`
-  masked = m.v
+  await sql.begin(async (tx) => {
+    const [r] = await tx<{ id: string }[]>`
+      insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, is_active, is_ready_for_sale)
+      values (${tenantId}, ${CODE}, 'Rifa ruleta E2E', 'Rifa ruleta E2E', ${raffle.total_tickets}, ${raffle.digits},
+              ${raffle.start_from}, now() + interval '15 days', false, false)
+      returning id`
+    raffle.id = r.id
+    const [contact] = await tx<{ id: string }[]>`
+      insert into contacts (tenant_id, phone, name, last_name, state)
+      values (${tenantId}, ${PHONE}, 'PRUEBA', 'RULETA', 'JALISCO') returning id`
+    const [res] = await tx<{ id: string }[]>`
+      insert into reservations (tenant_id, raffle_id, contact_id, idempotency_key)
+      values (${tenantId}, ${raffle.id}, ${contact.id}, gen_random_uuid()) returning id`
+    await tx`
+      insert into tickets (raffle_id, sign, number, tenant_id, reservation_id, contact_id, status, paid_at)
+      values (${raffle.id}, 0, ${paidNumber}, ${tenantId}, ${res.id}, ${contact.id}, 'paid', now())`
+    const [m] = await tx<{ v: string }[]>`select btrim(mask_name('PRUEBA') || ' ' || mask_name('RULETA')) as v`
+    masked = m.v
+  })
 })
 
 test.afterAll(async () => {
-  try {
-    if (saved && raffle) {
-      await sql`
-        update raffles set winner_ticket = ${saved.winner_ticket}, winner_name = ${saved.winner_name},
-          winner_image = ${saved.winner_image}
-        where id = ${raffle.id}`
-    }
-    await cleanup()
-  } finally {
-    if (locked) unlockResource('D001-winner')
-    await sql.end()
-  }
+  if (tenantId) await cleanup()
 })
 
 const current = (page: Page) => page.getByRole('region', { name: 'Ganador actual' })
@@ -112,52 +73,45 @@ async function clearFromPanel(page: Page) {
   await expect(dlg).toBeVisible()
   await dlg.getByRole('button', { name: 'Quitar' }).click()
   await expect(dlg).toHaveCount(0)
-  await expect(page.getByText('D001 todavía no tiene ganador registrado.')).toBeVisible()
+  await expect(page.getByText('DRULETA todavía no tiene ganador registrado.')).toBeVisible()
   expect(await winnerRow()).toMatchObject({ winner_ticket: null, winner_name: null, winner_image: null })
 }
 
 test.describe('admin', () => {
   test.use({ storageState: storageStatePath('admin') })
 
-  test('girar → número pagado con titular completo → registrar → quitar', async ({ page }) => {
-    // Parte sin ganador para que el flujo sea determinista (afterAll restaura el original).
-    await sql`update raffles set winner_ticket = null, winner_name = null, winner_image = null where id = ${raffle.id}`
-    await page.goto('/admin/ruleta?rifa=D001')
+  test('girar → el único boleto pagado con titular completo → registrar → quitar', async ({ page }) => {
+    await page.goto('/admin/ruleta?rifa=DRULETA')
     await expect(page.getByRole('heading', { name: 'Ruleta y ganadores', level: 1 })).toBeVisible()
-    await expect(page.getByText('D001 todavía no tiene ganador registrado.')).toBeVisible()
+    await expect(page.getByText('DRULETA todavía no tiene ganador registrado.')).toBeVisible()
 
     await page.getByRole('button', { name: 'GIRAR' }).click()
     const result = page.getByRole('region', { name: 'Resultado del giro' })
     await expect(result).toBeVisible({ timeout: 15_000 })
-    const shown = (await result.getByText(new RegExp(`^\\d{${raffle.digits}}$`)).textContent())!.trim()
-    const number = Number(shown)
-    // Es un boleto pagado de D001 (otras specs en paralelo pueden tener boletos pagados también).
-    const [paid] = await sql`select 1 from tickets where raffle_id = ${raffle.id} and sign = 0 and number = ${number} and status = 'paid'`
-    expect(paid, `el ${shown} está pagado`).toBeTruthy()
-    if (number === paidNumber) {
-      await expect(result.getByText('PRUEBA RULETA', { exact: true })).toBeVisible()
-      await expect(result.getByText(phoneRe())).toBeVisible()
-    }
+    // Único boleto pagado de la rifa: el giro siempre cae en él.
+    await expect(result.getByText(pad(paidNumber), { exact: true })).toBeVisible()
+    await expect(result.getByText('PRUEBA RULETA', { exact: true })).toBeVisible()
+    await expect(result.getByText(phoneRe())).toBeVisible()
     // El giro queda en el historial (al detenerse la rueda).
     const history = page.getByRole('table', { name: 'Historial de giros' })
-    await expect(history.getByRole('cell', { name: shown, exact: true }).first()).toBeVisible()
+    await expect(history.getByRole('cell', { name: pad(paidNumber), exact: true }).first()).toBeVisible()
+    const [draw] = await sql`select number, holder_masked from roulette_draws where raffle_id = ${raffle.id}`
+    expect(draw).toMatchObject({ number: paidNumber, holder_masked: masked })
 
     await result.getByRole('button', { name: 'Registrar como ganador' }).click()
-    await expect(current(page).getByText(shown, { exact: true })).toBeVisible()
+    await expect(current(page).getByText(pad(paidNumber), { exact: true })).toBeVisible()
+    await expect(current(page)).toContainText(masked)
     const row = await winnerRow()
-    expect(row.winner_ticket).toBe(shown)
-    if (number === paidNumber) {
-      expect(row.winner_name).toBe(masked)
-      await expect(current(page)).toContainText(masked)
-      // El nombre completo nunca se guarda para el sitio.
-      expect(row.winner_name).not.toContain('PRUEBA')
-    }
+    expect(row.winner_ticket).toBe(pad(paidNumber))
+    expect(row.winner_name).toBe(masked)
+    // El nombre completo nunca se guarda para el sitio.
+    expect(row.winner_name).not.toContain('PRUEBA')
 
     await clearFromPanel(page)
   })
 
   test('ganador por Lotería Nacional: número libre → "Número no vendido"; pagado → titular', async ({ page }) => {
-    await page.goto('/admin/ruleta?rifa=D001')
+    await page.goto('/admin/ruleta?rifa=DRULETA')
     const section = page.getByRole('region', { name: 'Ganador por Lotería Nacional' })
     await expect(section).toBeVisible()
 

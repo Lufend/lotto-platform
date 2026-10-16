@@ -87,3 +87,27 @@ async function runAs<T>(role: string, claims: string, fn: (tx: Tx) => Promise<T>
   }
   return result
 }
+
+/**
+ * Llama `call(i)` hasta el primer error `rate_limited`, como máximo 2·limit + 1 veces. Los límites cuentan por
+ * cubeta de ventana fija: si la serie cruza de cubeta el contador vuelve a 0 una vez, así que el primer rechazo
+ * llega entre la llamada limit + 1 y la 2·limit + 1 sin importar el segundo del reloj en que empiece. Cualquier
+ * otro error se relanza. Devuelve cuántas llamadas pasaron y el mensaje del rechazo (null si nunca llegó).
+ */
+export async function untilRateLimited(
+  limit: number,
+  call: (i: number) => Promise<unknown>,
+): Promise<{ ok: number; error: string | null }> {
+  let ok = 0
+  for (let i = 0; i < 2 * limit + 1; i++) {
+    try {
+      await call(i)
+      ok++
+    } catch (e) {
+      const message = (e as Error).message ?? String(e)
+      if (/rate_limited/.test(message)) return { ok, error: message }
+      throw e
+    }
+  }
+  return { ok, error: null }
+}

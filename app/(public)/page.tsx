@@ -8,6 +8,13 @@ import { Winners } from '@/components/public/Winners'
 import { WhatsAppIcon, FacebookIcon, InstagramIcon } from '@/components/public/Icons'
 import { raffleDateText } from '@/components/public/raffle/RaffleInfo'
 
+/**
+ * Sitio público: todo depende del cliente de la request y se lee en cada visita, así que la navegación espera al
+ * servidor a propósito en lugar de transmitir un esqueleto (las páginas de rifa además responden 404/redirección
+ * reales desde el render). Mismo criterio que el layout `(public)`; sin esto, `next dev` avisa "uncached data".
+ */
+export const instant = false
+
 const ctaClass =
   'block w-full rounded-xl border-2 border-brand bg-white px-4 py-4 text-center text-base font-bold uppercase text-brand-text shadow-sm'
 

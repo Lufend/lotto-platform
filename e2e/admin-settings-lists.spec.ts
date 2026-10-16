@@ -1,9 +1,10 @@
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
-import { createClient } from '@supabase/supabase-js'
 import { credentials, storageStatePath } from './admin-helpers'
+import { demoTenantId, serviceClient, sql } from './db'
+import { makeTestJpeg } from './platform-helpers'
+import { withTestIp } from './test-ip'
 
 // Configuración → portadas, cuentas, vendedores y usuarios (cliente demo). Cada prueba crea sus filas con
 // valores únicos de esta corrida y `afterAll` borra SOLO esas (por id): cuentas, vendedores, portadas (y su
@@ -11,47 +12,41 @@ import { credentials, storageStatePath } from './admin-helpers'
 // (el remitente de Supabase tiene un límite muy bajo); si Supabase responde con límite, se comprueba el
 // mensaje "No se pudo enviar…" y que no quedó membresía (la rama que corrió se anota en el reporte).
 // Capturas 1280x800 solo con SHOTS=1.
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
-const authAdmin = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-})
+const authAdmin = serviceClient()
 const SHOTS = process.env.SHOTS === '1'
 const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-15-plan-3-panel')
 const RUN = randomUUID().slice(0, 8)
 
 test.describe.configure({ mode: 'serial' })
-test.use({ storageState: storageStatePath('admin') })
+test.use({ storageState: storageStatePath('admin'), ...withTestIp('admin-settings-lists') })
 
 let tenantId = ''
+let jpeg: Buffer
 const created = { accounts: [] as string[], sellers: [] as string[], covers: [] as string[], users: [] as string[] }
 
-test.beforeAll(async () => {
-  const [t] = await sql`select id from tenants where slug = 'demo'`
-  tenantId = t.id
+test.beforeAll(async ({ browser }) => {
+  tenantId = await demoTenantId()
+  jpeg = await makeTestJpeg(browser)
 })
 
 test.afterAll(async () => {
-  try {
-    if (created.accounts.length) await sql`delete from payment_accounts where tenant_id = ${tenantId} and id = any(${created.accounts})`
-    if (created.sellers.length) {
-      await sql`delete from members where tenant_id = ${tenantId} and seller_id = any(${created.sellers})`
-      await sql`delete from sellers where tenant_id = ${tenantId} and id = any(${created.sellers})`
-    }
-    if (created.covers.length) {
-      const rows = await sql`delete from covers where tenant_id = ${tenantId} and id = any(${created.covers}) returning image_url`
-      const paths = rows.flatMap((r) => {
-        const m = /\/public-assets\/(.+)$/.exec(String(r.image_url))
-        return m ? [m[1]] : []
-      })
-      if (paths.length) await authAdmin.storage.from('public-assets').remove(paths)
-    }
-    for (const id of created.users) {
-      await sql`delete from members where user_id = ${id}`
-      const { error } = await authAdmin.auth.admin.deleteUser(id)
-      if (error) console.warn('[admin-settings-lists] no se pudo borrar el usuario de prueba', error.code ?? error.status)
-    }
-  } finally {
-    await sql.end()
+  if (created.accounts.length) await sql`delete from payment_accounts where tenant_id = ${tenantId} and id = any(${created.accounts})`
+  if (created.sellers.length) {
+    await sql`delete from members where tenant_id = ${tenantId} and seller_id = any(${created.sellers})`
+    await sql`delete from sellers where tenant_id = ${tenantId} and id = any(${created.sellers})`
+  }
+  if (created.covers.length) {
+    const rows = await sql`delete from covers where tenant_id = ${tenantId} and id = any(${created.covers}) returning image_url`
+    const paths = rows.flatMap((r) => {
+      const m = /\/public-assets\/(.+)$/.exec(String(r.image_url))
+      return m ? [m[1]] : []
+    })
+    if (paths.length) await authAdmin.storage.from('public-assets').remove(paths)
+  }
+  for (const id of created.users) {
+    await sql`delete from members where user_id = ${id}`
+    const { error } = await authAdmin.auth.admin.deleteUser(id)
+    if (error) console.warn('[admin-settings-lists] no se pudo borrar el usuario de prueba', error.code ?? error.status)
   }
 })
 
@@ -166,10 +161,14 @@ test('portadas: subir con rifa enlazada y borrar (con su imagen)', async ({ page
   const before = new Set((await sql`select id from covers where tenant_id = ${tenantId}`).map((r) => r.id as string))
   await page.goto('/admin/configuracion/portadas')
   await page.getByLabel('Rifa enlazada', { exact: true }).selectOption(raffle.id)
-  await page.getByLabel('Archivo de la portada').setInputFiles(path.join(__dirname, 'fixtures', 'comprobante.jpg'))
+  await page.getByLabel('Archivo de la portada').setInputFiles({ name: 'portada.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   await toast(page, 'Portada agregada')
 
-  const rows = (await sql`select id, image_url, raffle_id from covers where tenant_id = ${tenantId}`).filter((r) => !before.has(r.id))
+  // Solo portadas nuevas de D001 subidas al bucket (`/cover/<uuid>.jpg`): otras specs pueden crear portadas a la vez.
+  const rows = (
+    await sql`select id, image_url, raffle_id from covers
+              where tenant_id = ${tenantId} and raffle_id = ${raffle.id} and image_url like ${`%/public-assets/${tenantId}/cover/%`}`
+  ).filter((r) => !before.has(r.id))
   expect(rows).toHaveLength(1)
   const cover = rows[0]
   created.covers.push(cover.id)

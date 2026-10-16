@@ -5,6 +5,13 @@ import { formatPhone, waLink } from '@/lib/domain/phone'
 import { PaymentAccounts } from '@/components/public/PaymentAccounts'
 import { WhatsAppIcon } from '@/components/public/Icons'
 
+/**
+ * Sitio público: todo depende del cliente de la request y se lee en cada visita, así que la navegación espera al
+ * servidor a propósito en lugar de transmitir un esqueleto (las páginas de rifa además responden 404/redirección
+ * reales desde el render). Mismo criterio que el layout `(public)`; sin esto, `next dev` avisa "uncached data".
+ */
+export const instant = false
+
 export default async function PagosPage() {
   const tenant = await getTenant()
   const [config, accounts] = await Promise.all([getTenantConfig(tenant.id), getPaymentAccounts(tenant.id)])

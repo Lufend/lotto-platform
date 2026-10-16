@@ -1,19 +1,17 @@
 import { test, expect } from '@playwright/test'
-import { config } from 'dotenv'
-import postgres from 'postgres'
 import { clearProxyCache } from './admin-helpers'
+import { demoTenantId, sql } from './db'
+import { withTestIp } from './test-ip'
 
-config({ path: '.env.test', quiet: true })
-
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 // Un solo worker: beforeAll/afterAll crean y borran la rifa DCLOSE una sola vez.
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('routes'))
 
 let closedRaffleId: string | null = null
 let futureClosedId: string | null = null
 
 test.beforeAll(async () => {
-  const [tenant] = await sql`select id from tenants where slug = 'demo'`
+  const tenant = { id: await demoTenantId() }
   await sql`delete from raffles where tenant_id = ${tenant.id} and code = 'DCLOSE'`
   const [r] = await sql`
     insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, is_active, is_ready_for_sale)
@@ -33,7 +31,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (closedRaffleId) await sql`delete from raffles where id = ${closedRaffleId}`
   if (futureClosedId) await sql`delete from raffles where id = ${futureClosedId}`
-  await sql.end()
 })
 
 test('lista de la rifa demo (mayúsculas y minúsculas): 200', async ({ page }) => {

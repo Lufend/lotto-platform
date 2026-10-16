@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { createTenant, sql } from './helpers'
+import { createTenant, sql, untilRateLimited } from './helpers'
 
 // IPs y teléfonos aleatorios por prueba: los límites de uso (10/min por IP, 5/min por teléfono)
 // son globales y las pruebas deben poder correrse varias veces seguidas.
@@ -192,27 +192,24 @@ describe('reserve_tickets', () => {
     await expect(reserve(payload({ numbers }))).rejects.toThrow(/invalid_input/)
   })
 
-  test('límite por teléfono', async () => {
-    // evitar cruzar el límite de ventana de 1 minuto en medio de la prueba
-    const [{ s }] = await sql`select extract(second from now())::float as s`
-    if (s > 50) await new Promise((r) => setTimeout(r, (61 - s) * 1000))
+  test('límite por teléfono (5/min): el primer rechazo llega tras ≥ 5 apartados, sin depender del minuto', async () => {
     const phone = rndPhone()
-    for (let i = 0; i < 5; i++) {
-      const r = await reserve(payload({ phone, numbers: [600 + i] }))
-      expect(r.ok).toEqual([600 + i])
-    }
-    await expect(reserve(payload({ phone, numbers: [610] }))).rejects.toThrow(/rate_limited/)
+    const r = await untilRateLimited(5, async (i) => {
+      const res = await reserve(payload({ phone, numbers: [600 + i] }))
+      expect(res.ok).toEqual([600 + i])
+    })
+    expect(r.error).toMatch(/rate_limited/)
+    expect(r.ok).toBeGreaterThanOrEqual(5)
   })
 
-  test('límite por IP', async () => {
-    const [{ s }] = await sql`select extract(second from now())::float as s`
-    if (s > 50) await new Promise((r) => setTimeout(r, (61 - s) * 1000))
+  test('límite por IP (10/min): el primer rechazo llega tras ≥ 10 apartados, sin depender del minuto', async () => {
     const ip = nextIp()
-    for (let i = 0; i < 10; i++) {
-      const r = await reserve(payload({ numbers: [700 + i] }), ip)
-      expect(r.ok).toEqual([700 + i])
-    }
-    await expect(reserve(payload({ numbers: [720] }), ip)).rejects.toThrow(/rate_limited/)
+    const r = await untilRateLimited(10, async (i) => {
+      const res = await reserve(payload({ numbers: [700 + i] }), ip)
+      expect(res.ok).toEqual([700 + i])
+    })
+    expect(r.error).toMatch(/rate_limited/)
+    expect(r.ok).toBeGreaterThanOrEqual(10)
   })
 
   test('folio con nombre corto y acentos', async () => {
@@ -243,12 +240,11 @@ describe('reserve_tickets', () => {
     expect(x.unpaid).toEqual([])
   })
 
-  test('lookup_contact límite por IP', async () => {
+  test('lookup_contact límite por IP (30/min), sin depender del minuto', async () => {
     const ip = nextIp()
-    const [{ s }] = await sql`select extract(second from now())::float as s`
-    if (s > 50) await new Promise((r) => setTimeout(r, (61 - s) * 1000))
-    for (let i = 0; i < 30; i++) await sql`select lookup_contact(${t.tenantId}, ${rndPhone()}, ${ip})`
-    await expect(sql`select lookup_contact(${t.tenantId}, ${rndPhone()}, ${ip})`).rejects.toThrow(/rate_limited/)
+    const r = await untilRateLimited(30, () => sql`select lookup_contact(${t.tenantId}, ${rndPhone()}, ${ip})`)
+    expect(r.error).toMatch(/rate_limited/)
+    expect(r.ok).toBeGreaterThanOrEqual(30)
   })
 })
 

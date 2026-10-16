@@ -56,8 +56,20 @@ export type TenantConfig = {
 const RAFFLE_COLUMNS =
   'id, tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, date_mode, is_active, opportunity_type, opportunity_offsets, is_sign, is_free, show_taken, max_per_reservation, prize_images, ticket_prize_image, prize_html, winner_name, winner_ticket, winner_image, currency'
 
+/**
+ * Error de lectura. Si la petición se canceló (Next aborta los renders de validación de dev o cuando el
+ * cliente se va), supabase-js lo devuelve como `AbortError: …` en el mensaje: se relanza con
+ * `name = 'AbortError'`, que Next ignora en vez de registrarlo como error del servidor.
+ */
 function fail(what: string, message: string): never {
-  throw new Error(`No se pudo cargar ${what}: ${message}`)
+  const err = new Error(`No se pudo cargar ${what}: ${message}`)
+  if (isAbortMessage(message)) err.name = 'AbortError'
+  throw err
+}
+
+/** `true` si el mensaje de error de supabase-js corresponde a una petición cancelada. */
+function isAbortMessage(message: string | null | undefined): boolean {
+  return /^AbortError\b|operation was aborted/i.test(message ?? '')
 }
 
 /** Settings (con defaults) del cliente. Usa service role: `tenants` no es público. */

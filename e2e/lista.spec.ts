@@ -1,17 +1,16 @@
 import path from 'node:path'
-import { randomBytes } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
-import { config } from 'dotenv'
+import { demoTenantId, freeNumbers, sql } from './db'
+import { clearIpLimits, testIp, withTestIp } from './test-ip'
 
-config({ path: '.env.test', quiet: true })
+test.use(withTestIp('lista'))
 
 const grid = (page: Page) => page.getByRole('grid', { name: 'Boletos' })
 const bar = (page: Page) => page.getByRole('region', { name: 'Tu selección' })
 
 test.describe('lista D001', () => {
-  test('10 recargas normales desde una IP → el mapa de ocupados responde 200 cada vez (read:ip)', async ({ browser }) => {
-    const ip = `10.66.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`
+  test('10 recargas normales desde una IP → el mapa de ocupados responde 200 cada vez (read:ip)', async ({ browser }, info) => {
+    const ip = testIp('lista-recargas', info)
     const ctx = await browser.newContext({ baseURL: 'http://demo.localhost:3000', extraHTTPHeaders: { 'x-forwarded-for': ip } })
     const page = await ctx.newPage()
     try {
@@ -24,6 +23,7 @@ test.describe('lista D001', () => {
       }
     } finally {
       await ctx.close()
+      await clearIpLimits(ip)
     }
   })
 
@@ -49,12 +49,18 @@ test.describe('lista D001', () => {
     await expect(bar(page)).toHaveCount(0)
   })
 
-  test('buscador exacto 12345 → resultado seleccionable', async ({ page }) => {
+  test('buscador exacto → resultado seleccionable', async ({ page }) => {
+    // Un número libre de D001 ahora (otras specs apartan números al azar en paralelo).
+    const tid = await demoTenantId()
+    const [raffle] = await sql<{ id: string; start_from: number; total_tickets: number; digits: number }[]>`
+      select id, start_from, total_tickets, digits from raffles where tenant_id = ${tid} and code = 'D001'`
+    const [n] = await freeNumbers(raffle, 1)
+    const label = String(n).padStart(raffle.digits, '0')
     await page.goto('/D001-lista')
-    await page.getByRole('textbox', { name: 'Buscar número' }).fill('12345')
+    await page.getByRole('textbox', { name: 'Buscar número' }).fill(label)
     await page.getByRole('button', { name: 'Buscar', exact: true }).click()
     const results = page.getByRole('list', { name: 'Resultados de búsqueda' })
-    const hit = results.getByRole('button', { name: '12345', exact: true })
+    const hit = results.getByRole('button', { name: label, exact: true })
     await expect(hit).toBeVisible()
     await hit.click()
     await expect(hit).toHaveAttribute('aria-pressed', 'true')
@@ -136,73 +142,5 @@ test.describe('cuadrícula a todo el ancho', () => {
   }
 })
 
+// (La rifa de 100 000 boletos y su medición están en perf.spec.ts.)
 // Rifa grande propia (no la demo D100K, que el usuario dejó inactiva y ya responde 404): cliente
-// `e2e100k-<rand>` (host `<slug>.localhost`) con una rifa de 100 000 boletos, 6 dígitos, a la venta, con
-// 20 000 pagados (n*5, como el seed de D100K). Limpieza: el cliente por id (cascada) en afterAll.
-test.describe('lista 100K (rifa propia)', () => {
-  test.describe.configure({ mode: 'serial' })
-  const RAND = randomBytes(3).toString('hex')
-  const SITE = `http://e2e100k-${RAND}.localhost:3000`
-  const CODE = 'R100K'
-  let tenantId: string | null = null
-
-  async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
-    const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1, onnotice: () => {} })
-    try {
-      return await fn(sql)
-    } finally {
-      await sql.end()
-    }
-  }
-
-  test.beforeAll(async () => {
-    tenantId = await withSql((sql) =>
-      sql.begin(async (tx) => {
-        const [t] = await tx<{ id: string }[]>`insert into tenants(slug, name) values (${`e2e100k-${RAND}`}, 'Rifas 100K E2E') returning id`
-        const [r] = await tx<{ id: string }[]>`insert into raffles(tenant_id, code, name, title, total_tickets, digits, start_from,
-            draw_date, date_mode, is_active, is_ready_for_sale, opportunity_type, reservation_minutes, show_taken)
-          values (${t.id}, ${CODE}, ${CODE}, 'Rifa 100K E2E', 100000, 6, 1, now() + interval '30 days', 'DATE', true, true,
-            'direct', 720, true) returning id`
-        await tx`insert into raffle_price_packages(tenant_id, raffle_id, qty, total) values (${t.id}, ${r.id}, 1, 59)`
-        const [c] = await tx<{ id: string }[]>`insert into contacts(tenant_id, phone, name, last_name, state)
-          values (${t.id}, '8990009998', 'COMPRADOR', 'E2E', 'TAMAULIPAS') returning id`
-        const [res] = await tx<{ id: string }[]>`insert into reservations(tenant_id, raffle_id, contact_id, idempotency_key, total)
-          values (${t.id}, ${r.id}, ${c.id}, gen_random_uuid(), 0) returning id`
-        await tx`insert into tickets(raffle_id, sign, number, tenant_id, reservation_id, contact_id, status, paid_at)
-          select ${r.id}, 0, n * 5, ${t.id}, ${res.id}, ${c.id}, 'paid', now() from generate_series(1, 20000) as n`
-        return t.id
-      }),
-    )
-  })
-
-  test.afterAll(async () => {
-    if (tenantId) await withSql((sql) => sql`delete from tenants where id = ${tenantId}`)
-  })
-
-  test('ocupados: 000005 tiene aria-disabled', async ({ page }) => {
-    await page.goto(`${SITE}/${CODE}-lista`)
-    const cell = grid(page).getByRole('button', { name: '000005', exact: true })
-    await expect(cell).toHaveAttribute('aria-disabled', 'true')
-    await expect(cell).toBeDisabled()
-    await expect(grid(page).getByRole('button', { name: '000001', exact: true })).toBeEnabled()
-  })
-
-  test('rendimiento: primer boleto visible < 2000 ms con CPU ×4', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'CDP solo en Chromium')
-    // Calentar (compilación en dev / caches del servidor) antes de medir.
-    await page.goto(`${SITE}/${CODE}-lista`)
-    await expect(grid(page).getByRole('button', { name: '000001', exact: true })).toBeVisible()
-    await page.goto('about:blank')
-
-    const cdp = await page.context().newCDPSession(page)
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
-    const t0 = Date.now()
-    await page.goto(`${SITE}/${CODE}-lista`, { waitUntil: 'commit' })
-    await expect(grid(page).getByRole('button', { name: '000001', exact: true })).toBeVisible({ timeout: 15_000 })
-    const ms = Date.now() - t0
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
-    console.log(`[perf] 100K primer boleto visible: ${ms} ms (CPU ×4, ${process.env.E2E_PROD ? 'next start' : 'next dev'})`)
-    test.info().annotations.push({ type: 'perf', description: `${ms} ms` })
-    expect(ms).toBeLessThan(2000)
-  })
-})

@@ -1,28 +1,20 @@
 import path from 'node:path'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { createClient } from '@supabase/supabase-js'
-import { config } from 'dotenv'
-import postgres from 'postgres'
 import { storageStatePath } from './admin-helpers'
+import { demoTenantId, freeNumbers, serviceClient, sql } from './db'
+import { withTestIp } from './test-ip'
 import { formatPhone } from '../lib/domain/phone'
-
-config({ path: '.env.test', quiet: true })
 
 // Teléfono exclusivo de esta spec. La limpieza toca solo lo de este teléfono en el cliente demo: boletos,
 // reservas, comprobantes (+ su audit_log), contacto, llaves de rate limit y los objetos de Storage bajo
 // `<demo>/<D001>/8990006666/`.
 const PHONE = '8990006666'
-// IP de prueba propia (TEST-NET-2) para no gastar el cubo compartido de límites por IP (`unknown`) de las
-// demás specs; la limpieza borra solo sus llaves.
-const TEST_IP = '198.51.100.66'
-test.use({ extraHTTPHeaders: { 'x-forwarded-for': TEST_IP } })
+// IP propia por prueba (no el cubo compartido `unknown`); sus llaves de límite se borran al terminar cada prueba.
+test.use(withTestIp('admin-proofs'))
 // Capturas 390x844 solo con SHOTS=1.
 const SHOTS = process.env.SHOTS === '1'
 const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-15-plan-3-panel')
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
-const storage = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-}).storage.from('proofs')
+const storage = serviceClient().storage.from('proofs')
 test.describe.configure({ mode: 'serial' })
 
 let tenantId = ''
@@ -60,14 +52,13 @@ async function cleanup() {
     await sql`delete from reservations where tenant_id = ${tenantId} and contact_id = any(${ids})`
     await sql`delete from contacts where tenant_id = ${tenantId} and id = any(${ids})`
   }
-  await sql`delete from rate_limits where key in (${`reserve:phone:${tenantId}:${PHONE}`}, ${`proof:phone:${tenantId}:${PHONE}`},
-    ${`reserve:ip:${TEST_IP}`}, ${`lookup:ip:${TEST_IP}`})`
+  await sql`delete from rate_limits where key in (${`reserve:phone:${tenantId}:${PHONE}`}, ${`proof:phone:${tenantId}:${PHONE}`})`
   await removeProofObjects()
 }
 
 test.beforeAll(async ({ browser }) => {
-  const [t] = await sql`select id, allowed_states, settings->>'phone_format' as phone_format from tenants where slug = 'demo'`
-  tenantId = t.id
+  tenantId = await demoTenantId()
+  const [t] = await sql`select allowed_states, settings->>'phone_format' as phone_format from tenants where id = ${tenantId}`
   if (t.allowed_states?.length) state = t.allowed_states[0]
   phoneText = formatPhone(PHONE, t.phone_format === 'center' ? 'center' : 'north')
   const [r] = await sql`
@@ -105,16 +96,9 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   await cleanup()
-  await sql.end()
 })
 
-async function freeNumber(): Promise<number> {
-  const [row] = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit 1`
-  return row.n as number
-}
+const freeNumber = async () => (await freeNumbers(raffle, 1))[0]
 
 /** Aparta 1 boleto en el sitio público y sube un comprobante (como lo hace el verificador). */
 async function reserveAndUpload(request: APIRequestContext): Promise<number> {

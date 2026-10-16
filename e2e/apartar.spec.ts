@@ -1,15 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
-import { config } from 'dotenv'
-import postgres from 'postgres'
+import { demoTenantId, freeNumbers as freeIn, sql } from './db'
 import { lockTestPhone, unlockTestPhone } from './phone-lock'
-
-config({ path: '.env.test', quiet: true })
+import { withTestIp } from './test-ip'
 
 // Teléfono de prueba: afterEach borra solo lo de este teléfono en el cliente demo.
 const PHONE = '8990001234'
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 // Comparten teléfono (y el límite de apartados por teléfono): en serie.
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('apartar'))
 
 let tenantId = ''
 let raffle: { id: string; start_from: number; total_tickets: number; digits: number }
@@ -17,8 +15,7 @@ let raffle: { id: string; start_from: number; total_tickets: number; digits: num
 test.beforeAll(async () => {
   test.setTimeout(180_000) // puede esperar a que verificador.spec.ts libere el teléfono
   await lockTestPhone(PHONE)
-  const [t] = await sql`select id from tenants where slug = 'demo'`
-  tenantId = t.id
+  tenantId = await demoTenantId()
   const [r] = await sql`
     select id, start_from, total_tickets, digits from raffles where tenant_id = ${tenantId} and code = 'D001'`
   raffle = r as typeof raffle
@@ -39,16 +36,21 @@ test.beforeEach(cleanup)
 test.afterEach(cleanup)
 test.afterAll(async () => {
   unlockTestPhone(PHONE)
-  await sql.end()
 })
 
 /** `k` números libres al azar de D001 (para no chocar con otras pruebas). */
-async function freeNumbers(k: number): Promise<number[]> {
-  const rows = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit ${k}`
-  return rows.map((r) => r.n as number).sort((a, b) => a - b)
+const freeNumbers = (k: number) => freeIn(raffle, k)
+
+/**
+ * Cuenta las navegaciones de documento que inicie la página (redirecciones). Con el reloj falso se adelanta el
+ * tiempo en vez de esperar: si hubiera una redirección con temporizador, saldría al correr el reloj.
+ */
+function watchNavigations(page: Page) {
+  const seen = { documents: 0 }
+  page.on('request', (req) => {
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) seen.documents++
+  })
+  return seen
 }
 
 const fmt = (n: number) => String(n).padStart(raffle.digits, '0')
@@ -79,6 +81,7 @@ async function fillForm(page: Page) {
 
 test('apartar 2 → Apartados + cuentas y cargador en la ventana (sin WhatsApp); al volver muestra los apartados sin pagar', async ({ page }) => {
   test.setTimeout(60_000)
+  await page.clock.install()
   let waHits = 0
   await page.route('https://api.whatsapp.com/**', (r) => {
     waHits++
@@ -102,9 +105,11 @@ test('apartar 2 → Apartados + cuentas y cargador en la ventana (sin WhatsApp);
   await expect(pay.getByRole('button', { name: /^Copiar / }).first()).toBeVisible()
   await expect(pay.getByRole('region', { name: 'Subir comprobante de pago' })).toBeVisible()
   await expect(dialog(page).getByRole('link', { name: /WHATSAPP/i })).toHaveCount(0)
-  // Sin redirección automática: la ventana sigue abierta en la lista.
-  await page.waitForTimeout(2_000)
+  // Sin redirección automática: tras adelantar el reloj la ventana sigue abierta en la lista.
+  const nav = watchNavigations(page)
+  await page.clock.runFor(5_000)
   await expect(dialog(page)).toBeVisible()
+  expect(nav.documents).toBe(0)
   expect(new URL(page.url()).pathname).toBe('/D001-lista')
   expect(waHits).toBe(0)
   await dialog(page).getByRole('button', { name: 'Cerrar' }).click()
@@ -272,8 +277,10 @@ test('cerrar (incluso por el navegador) tras el resultado limpia la selección y
   await expect(dialog(page)).toHaveCount(0)
   await expect(bar(page)).toHaveCount(0)
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
-  await page.clock.runFor(2_000)
-  await page.waitForTimeout(500)
+  const nav = watchNavigations(page)
+  await page.clock.runFor(5_000)
+  await expect(bar(page)).toHaveCount(0)
+  expect(nav.documents).toBe(0)
   expect(waHits).toBe(0)
   expect(new URL(page.url()).pathname).toBe('/D001-lista')
 })

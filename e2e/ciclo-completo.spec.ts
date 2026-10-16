@@ -1,26 +1,19 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createClient } from '@supabase/supabase-js'
-import { config } from 'dotenv'
-import postgres from 'postgres'
 import { clearProxyCache, storageStatePath } from './admin-helpers'
+import { demoTenantId, serviceClient, sql } from './db'
+import { makeTestJpeg } from './platform-helpers'
+import { withTestIp } from './test-ip'
 import { formatPhone } from '../lib/domain/phone'
-
-config({ path: '.env.test', quiet: true })
 
 // Ciclo completo: crear rifa en el panel → apartar en el sitio (maquinita) → comprobante en la ventana →
 // aprobar en el panel → verificador PAGADO → Inicio y CSV. Luego el panel en 390x844 (menú móvil).
 // Rifa, teléfono e IP exclusivos; la limpieza borra solo lo de esta spec (rifa por id, teléfono, objetos bajo su prefijo).
 const CODE = 'E2ECYC'
 const PHONE = '8990009191'
-const TEST_IP = '198.51.100.91'
-test.use({ extraHTTPHeaders: { 'x-forwarded-for': TEST_IP } })
 test.describe.configure({ mode: 'serial' })
-test.use({ storageState: storageStatePath('admin') })
+test.use({ storageState: storageStatePath('admin'), ...withTestIp('ciclo-completo') })
 
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
-const storage = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-}).storage.from('proofs')
+const storage = serviceClient().storage.from('proofs')
 
 let tenantId = ''
 let raffleId = ''
@@ -67,44 +60,25 @@ async function cleanup() {
     await sql`delete from reservations where tenant_id = ${tenantId} and contact_id = any(${ids})`
     await sql`delete from contacts where tenant_id = ${tenantId} and id = any(${ids})`
   }
-  await sql`delete from rate_limits where key in (${`reserve:phone:${tenantId}:${PHONE}`}, ${`proof:phone:${tenantId}:${PHONE}`},
-    ${`reserve:ip:${TEST_IP}`}, ${`lookup:ip:${TEST_IP}`}, ${`proof:ip:${TEST_IP}`})`
+  await sql`delete from rate_limits where key in (${`reserve:phone:${tenantId}:${PHONE}`}, ${`proof:phone:${tenantId}:${PHONE}`})`
 }
 
 test.beforeAll(async ({ browser }) => {
-  const [t] = await sql`select id, allowed_states, settings->>'phone_format' as phone_format from tenants where slug = 'demo'`
-  tenantId = t.id
+  tenantId = await demoTenantId()
+  const [t] = await sql`select allowed_states, settings->>'phone_format' as phone_format from tenants where id = ${tenantId}`
   if (t.allowed_states?.length) state = t.allowed_states[0]
   phoneText = formatPhone(PHONE, t.phone_format === 'center' ? 'center' : 'north')
-  const page = await browser.newPage()
-  const b64 = await page.evaluate(async () => {
-    const c = document.createElement('canvas')
-    c.width = 320
-    c.height = 480
-    const ctx = c.getContext('2d')!
-    ctx.fillStyle = '#f5f5f5'
-    ctx.fillRect(0, 0, c.width, c.height)
-    ctx.fillStyle = '#1f7a3a'
-    ctx.fillRect(0, 0, c.width, 70)
-    const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), 'image/jpeg', 0.9))
-    const bytes = new Uint8Array(await blob.arrayBuffer())
-    let s = ''
-    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    return btoa(s)
-  })
-  await page.close()
-  jpeg = Buffer.from(b64, 'base64')
+  jpeg = await makeTestJpeg(browser)
   await cleanup()
   raffleId = ''
 })
 test.afterAll(async () => {
   await cleanup()
-  await sql.end()
 })
 
-async function statValue(page: Page, label: string): Promise<number> {
-  const card = page.getByRole('region', { name: 'Resumen' }).locator('div, a').filter({ has: page.getByText(label, { exact: true }) }).last()
-  return Number((await card.locator('p').nth(1).innerText()).replace(/[^\d.]/g, ''))
+/** Valor de una tarjeta de indicador del Inicio (`data-testid="stat-<id>"`). */
+async function statValue(page: Page, id: string): Promise<number> {
+  return Number((await page.getByTestId(`stat-${id}`).getByTestId('stat-value').innerText()).replace(/[^\d.]/g, ''))
 }
 
 async function verifierPaid(page: Page, n: number) {
@@ -196,7 +170,7 @@ test('sitio: maquinita 1 número → APARTAR → comprobante en la ventana → a
 test('Inicio muestra 1 vendido y el CSV trae el número como Pagado', async ({ page }) => {
   await page.goto(`/admin?rifa=${CODE}`)
   await expect(page.getByRole('heading', { name: 'Inicio', level: 1 })).toBeVisible()
-  await expect.poll(() => statValue(page, 'Vendidos')).toBe(1)
+  await expect.poll(() => statValue(page, 'paid')).toBe(1)
   await page.goto(`/admin/boletos?rifa=${CODE}`)
   await expect(page.getByRole('heading', { name: 'Boletos', level: 1 })).toBeVisible()
   const lines = await csvRows(page)
@@ -241,7 +215,7 @@ test.describe('panel en móvil 390x844', () => {
     await openMenu('Inicio')
     await expect(page).toHaveURL(/\/admin(\?.*)?$/)
     await page.goto(`/admin?rifa=${CODE}`)
-    await expect.poll(() => statValue(page, 'Vendidos')).toBe(2)
+    await expect.poll(() => statValue(page, 'paid')).toBe(2)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
     await openMenu('Boletos')

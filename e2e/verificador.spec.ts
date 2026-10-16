@@ -1,21 +1,16 @@
-import { mkdirSync, statSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import { test, expect } from '@playwright/test'
-import { createClient } from '@supabase/supabase-js'
-import { config } from 'dotenv'
-import postgres from 'postgres'
+import { demoTenantId, freeNumbers, serviceClient, sql } from './db'
 import { lockTestPhone, unlockTestPhone } from './phone-lock'
-
-config({ path: '.env.test', quiet: true })
+import { withTestIp } from './test-ip'
 
 // Mismo teléfono de prueba que apartar.spec.ts: la limpieza solo toca lo de este teléfono en el cliente demo.
 const PHONE = '8990001234'
-const FIXTURE = path.join(__dirname, 'fixtures', 'comprobante.jpg')
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
-const storage = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-}).storage.from('proofs')
+const storage = serviceClient().storage.from('proofs')
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('verificador'))
+
+/** Comprobante de ≈3 MB generado en beforeAll (en memoria: no se escribe un archivo que otras specs lean). */
+let proof: { name: string; mimeType: string; buffer: Buffer }
 
 let tenantId = ''
 let raffle: { id: string; start_from: number; total_tickets: number; digits: number }
@@ -49,8 +44,7 @@ async function cleanup() {
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000) // puede esperar a que apartar.spec.ts libere el teléfono
   await lockTestPhone(PHONE)
-  const [t] = await sql`select id from tenants where slug = 'demo'`
-  tenantId = t.id
+  tenantId = await demoTenantId()
   const [r] = await sql`
     select id, start_from, total_tickets, digits from raffles where tenant_id = ${tenantId} and code = 'D001'`
   raffle = r as typeof raffle
@@ -78,28 +72,20 @@ test.beforeAll(async ({ browser }) => {
     return btoa(s)
   })
   await page.close()
-  mkdirSync(path.dirname(FIXTURE), { recursive: true })
-  writeFileSync(FIXTURE, Buffer.from(b64, 'base64'))
+  proof = { name: 'comprobante.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }
   await cleanup()
 })
 
 test.afterAll(async () => {
   await cleanup()
   unlockTestPhone(PHONE)
-  await sql.end()
 })
 
-async function freeNumber(): Promise<number> {
-  const [row] = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit 1`
-  return row.n as number
-}
+const freeNumber = async () => (await freeNumbers(raffle, 1))[0]
 
 test('verificador: buscar por teléfono, subir comprobante → EN REVISIÓN; boleto digital descargable', async ({ page, request }) => {
   test.setTimeout(90_000)
-  const size = statSync(FIXTURE).size
+  const size = proof.buffer.length
   expect(size).toBeGreaterThan(2_000_000)
   expect(size).toBeLessThan(10 * 1024 * 1024) // el navegador lo comprime a ≤ 2 MB (máx 4 MB al subir)
 
@@ -123,7 +109,7 @@ test('verificador: buscar por teléfono, subir comprobante → EN REVISIÓN; bol
   await expect(card.getByText('PRU*** E2E***')).toBeVisible()
 
   const uploader = page.getByRole('region', { name: 'Subir comprobante de pago' })
-  await uploader.getByLabel('Comprobante (imagen o PDF)').setInputFiles(FIXTURE)
+  await uploader.getByLabel('Comprobante (imagen o PDF)').setInputFiles(proof)
   const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/proofs'))
   await uploader.getByRole('button', { name: 'SUBIR COMPROBANTE' }).click()
   const sentSize = (await posted).postDataBuffer()?.length ?? 0
@@ -198,7 +184,7 @@ test('verificador: el cargador no conserva el archivo entre búsquedas; teléfon
   await input.fill(PHONE)
   await page.getByRole('button', { name: 'BUSCAR' }).click()
   await expect(uploader).toBeVisible()
-  await uploader.getByLabel('Comprobante (imagen o PDF)').setInputFiles(FIXTURE)
+  await uploader.getByLabel('Comprobante (imagen o PDF)').setInputFiles(proof)
   await expect(uploader.getByText('comprobante.jpg')).toBeVisible()
 
   await input.fill(String(n))

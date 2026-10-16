@@ -1,8 +1,10 @@
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { createClient } from '@supabase/supabase-js'
 import { clearProxyCache, credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
 import { deleteTestTenant, makeTestJpeg, runCleanup, serviceClient, withSql } from './platform-helpers'
+import { clearIpLimits, testIp } from './test-ip'
 import { formatPhone } from '../lib/domain/phone'
 
 // Ciclo de plataforma de punta a punta sobre un cliente nuevo `e2e-<rand>` (host `e2e-<rand>.localhost`):
@@ -24,7 +26,6 @@ const ADMIN_EMAIL = `e2e-${RAND}@example.test`
 const CODE = 'C001'
 const TITLE = 'Rifa ciclo de plataforma'
 const PHONE = '8990007373'
-const TEST_IP = '198.51.100.73'
 const FIRST = 'PRUEBA'
 const LAST = 'PLATAFORMA'
 // Primera compilación de rutas en `next dev`.
@@ -32,8 +33,26 @@ const SLOW = { timeout: 45_000 }
 
 const pad = (n: number) => String(n).padStart(3, '0')
 
-function stat(region: Locator, label: string): Locator {
-  return region.locator('div').filter({ has: region.page().getByText(label, { exact: true }) }).last().locator('p').nth(1)
+/** Valor de una tarjeta de indicador (`data-testid="stat-<id>"`, ver TenantDetailView). */
+function stat(region: Locator, id: string): Locator {
+  return region.getByTestId(`stat-${id}`).getByTestId('stat-value')
+}
+
+/** Ejecuta `super_add_member` con la sesión del superadmin E2E (como lo hace la plataforma al invitar). */
+async function addAdminAsSuper(tenantId: string, userId: string): Promise<void> {
+  const sb = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { email, password } = credentials('super')
+  const { error: signErr } = await sb.auth.signInWithPassword({ email, password })
+  if (signErr) throw new Error(`login superadmin: ${signErr.code ?? signErr.status}`)
+  try {
+    const { error } = await sb.rpc('super_add_member', { p_tenant_id: tenantId, p_user_id: userId, p_role: 'admin' })
+    if (error) throw new Error(`super_add_member: ${error.code ?? error.message}`)
+  } finally {
+    // Solo esta sesión: `global` cerraría también la del superadmin en el navegador (superCtx).
+    await sb.auth.signOut({ scope: 'local' })
+  }
 }
 
 async function definePassword(page: Page): Promise<void> {
@@ -47,16 +66,17 @@ async function definePassword(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Inicio', level: 1 })).toBeVisible(SLOW)
 }
 
-test('ciclo de plataforma: alta → invitación → rifa → apartado y pago → ruleta → ganador → métricas', async ({ browser }) => {
+test('ciclo de plataforma: alta → invitación → rifa → apartado y pago → ruleta → ganador → métricas', async ({ browser }, info) => {
   test.skip(!hasCredentials('super') || !hasCredentials('outsider'), 'Sin usuarios E2E: ejecuta npm run e2e:users')
   test.setTimeout(300_000)
   const auth = serviceClient().auth.admin
   let tenantId: string | null = null
   let invitedUserId: string | null = null
   const jpeg = await makeTestJpeg(browser)
-  const superCtx = await browser.newContext({ baseURL: PLATFORM_URL })
-  const adminCtx = await browser.newContext({ baseURL: SITE })
-  const publicCtx = await browser.newContext({ baseURL: SITE, extraHTTPHeaders: { 'x-forwarded-for': TEST_IP } })
+  const ip = (who: string) => ({ 'x-forwarded-for': testIp(`ciclo-plataforma-${who}`, info) })
+  const superCtx = await browser.newContext({ baseURL: PLATFORM_URL, extraHTTPHeaders: ip('super') })
+  const adminCtx = await browser.newContext({ baseURL: SITE, extraHTTPHeaders: ip('admin') })
+  const publicCtx = await browser.newContext({ baseURL: SITE, extraHTTPHeaders: ip('public') })
   let failure: { error: unknown } | null = null
   try {
     // 1) Superadmin: alta del cliente.
@@ -77,11 +97,13 @@ test('ciclo de plataforma: alta → invitación → rifa → apartado y pago →
     })
 
     // 2) Invitación de un administrador nuevo: `generateLink` crea la cuenta pendiente y devuelve el enlace
-    //    sin enviar correo; la membresía admin se agrega como lo haría `super_add_member`.
+    //    sin enviar correo; el superadmin le da acceso con `super_add_member` (su RPC, con su sesión).
     const { data: link, error } = await auth.generateLink({ type: 'invite', email: ADMIN_EMAIL })
     if (error || !link.user) throw new Error(`generateLink: ${error?.code}`)
     invitedUserId = link.user.id
-    await withSql((sql) => sql`insert into members (user_id, tenant_id, role) values (${invitedUserId}, ${tenantId}, 'admin')`)
+    await addAdminAsSuper(tenantId, invitedUserId)
+    const [m] = await withSql((sql) => sql`select role from members where user_id = ${invitedUserId} and tenant_id = ${tenantId}`)
+    expect(m?.role).toBe('admin')
 
     // 3) El admin abre el enlace en el sitio del cliente y define su contraseña.
     const ap = await adminCtx.newPage()
@@ -182,11 +204,11 @@ test('ciclo de plataforma: alta → invitación → rifa → apartado y pago →
     await sp.goto(`/super/clientes/${tenantId}`)
     await expect(sp.getByRole('heading', { name: NAME, level: 1 })).toBeVisible(SLOW)
     const metrics = sp.getByRole('region', { name: 'Métricas' })
-    await expect(stat(metrics, 'Rifas')).toHaveText('1')
-    await expect(stat(metrics, 'Boletos vendidos')).toHaveText('1')
-    await expect(stat(metrics, 'Boletos apartados')).toHaveText('0')
-    await expect(stat(metrics, 'Comprobantes pendientes')).toHaveText('0')
-    await expect(stat(metrics, '$ Confirmado')).toHaveText('$59')
+    await expect(stat(metrics, 'raffles')).toHaveText('1')
+    await expect(stat(metrics, 'paid')).toHaveText('1')
+    await expect(stat(metrics, 'reserved')).toHaveText('0')
+    await expect(stat(metrics, 'pending-proofs')).toHaveText('0')
+    await expect(stat(metrics, 'confirmed')).toHaveText('$59')
     await expect(sp.getByRole('row').filter({ hasText: ADMIN_EMAIL })).toContainText('Administrador')
     if (SHOTS) await sp.screenshot({ path: path.join(SHOTS_DIR, 'task-7-metricas-cliente-1280.png'), fullPage: true })
 
@@ -219,7 +241,7 @@ test('ciclo de plataforma: alta → invitación → rifa → apartado y pago →
         ['borrar cliente de prueba', async () => {
           if (tenantId) await deleteTestTenant(tenantId)
         }],
-        ['borrar rate_limits de la IP de prueba', () => withSql((sql) => sql`delete from rate_limits where key like ${`%:${TEST_IP}`}`)],
+        ['borrar rate_limits de las IP de prueba', () => Promise.all(['super', 'admin', 'public'].map((w) => clearIpLimits(ip(w)['x-forwarded-for'])))],
         [
           'borrar usuario de Auth',
           async () => {

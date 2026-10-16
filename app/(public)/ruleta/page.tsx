@@ -5,6 +5,13 @@ import { getRouletteDraws, getTenantConfig, listPublicRaffles, pickCurrentRaffle
 import { PublicRoulette } from '@/components/public/RouletteWheel'
 
 /**
+ * Sitio público: todo depende del cliente de la request y se lee en cada visita, así que la navegación espera al
+ * servidor a propósito en lugar de transmitir un esqueleto (las páginas de rifa además responden 404/redirección
+ * reales desde el render). Mismo criterio que el layout `(public)`; sin esto, `next dev` avisa "uncached data".
+ */
+export const instant = false
+
+/**
  * Ruleta pública (`settings.roulette_public`; si no, 404): selector de rifas activas (`?rifa=CODE`),
  * la rueda y los últimos giros. Solo muestra: los giros se hacen en el panel.
  */

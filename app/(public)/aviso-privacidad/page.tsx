@@ -1,6 +1,13 @@
 import { getTenant } from '@/lib/tenant'
 import { PRIVACY_PROSE_CLASS, sanitizePrivacyHtml } from '@/lib/privacy-html'
 
+/**
+ * Sitio público: todo depende del cliente de la request y se lee en cada visita, así que la navegación espera al
+ * servidor a propósito en lugar de transmitir un esqueleto (las páginas de rifa además responden 404/redirección
+ * reales desde el render). Mismo criterio que el layout `(public)`; sin esto, `next dev` avisa "uncached data".
+ */
+export const instant = false
+
 export default async function AvisoPrivacidadPage() {
   const tenant = await getTenant()
   const clean = tenant.privacy_notice_html ? sanitizePrivacyHtml(tenant.privacy_notice_html) : ''

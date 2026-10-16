@@ -100,11 +100,11 @@ export function TenantDetailView({ tenant, siteUrl, panelUrl }: { tenant: Tenant
       ) : null}
 
       <section aria-label="Métricas" className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <StatCard label="Rifas" value={nf(m.raffles)} hint={`${nf(m.raffles_active)} activas`} />
-        <StatCard label="Boletos vendidos" value={nf(m.tickets_paid)} hint="Pagados" />
-        <StatCard label="Boletos apartados" value={nf(m.tickets_reserved)} hint="Apartados y en revisión" />
-        <StatCard label="Comprobantes pendientes" value={nf(m.proofs_pending)} tone={m.proofs_pending > 0 ? 'warn' : 'default'} />
-        <StatCard label="$ Confirmado" value={formatMoney(m.money_confirmed)} />
+        <StatCard label="Rifas" testId="raffles" value={nf(m.raffles)} hint={`${nf(m.raffles_active)} activas`} />
+        <StatCard label="Boletos vendidos" testId="paid" value={nf(m.tickets_paid)} hint="Pagados" />
+        <StatCard label="Boletos apartados" testId="reserved" value={nf(m.tickets_reserved)} hint="Apartados y en revisión" />
+        <StatCard label="Comprobantes pendientes" testId="pending-proofs" value={nf(m.proofs_pending)} tone={m.proofs_pending > 0 ? 'warn' : 'default'} />
+        <StatCard label="$ Confirmado" testId="confirmed" value={formatMoney(m.money_confirmed)} />
       </section>
 
       <DomainsSection tenantId={tenant.id} domains={tenant.domains} />

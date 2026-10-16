@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { createTenant, sql } from './helpers'
+import { createTenant, sql, untilRateLimited } from './helpers'
 
 const usedIps: string[] = []
 const runId = Math.floor(Math.random() * 200) + 20
@@ -126,12 +126,11 @@ describe('lookup_tickets', () => {
     expect((await q('5')).proofs).toEqual([])
     expect((await q(rndPhone())).proofs).toEqual([])
   })
-  test('límite 30/min por IP', async () => {
+  test('límite 30/min por IP (sin depender del minuto)', async () => {
     const ip = nextIp()
-    const rs = []
-    for (let i = 0; i < 31; i++) rs.push(await err(lookup('10', null, ip)))
-    expect(rs.slice(0, 30).every((x) => x === null)).toBe(true)
-    expect(rs[30]).toMatch(/rate_limited/)
+    const r = await untilRateLimited(30, () => lookup('10', null, ip))
+    expect(r.error).toMatch(/rate_limited/)
+    expect(r.ok).toBeGreaterThanOrEqual(30)
   })
 })
 
@@ -139,12 +138,10 @@ describe('lookup_tickets sin IP', () => {
   test('IP nula comparte el cubo unknown y se limita', async () => {
     const t = await tenant()
     await sql`delete from rate_limits where key = 'lookup:ip:unknown'`
-    const rs: (string | null)[] = []
-    for (let i = 0; i < 31; i++) {
-      rs.push(await err(sql`select lookup_tickets(${t.tenantId}, ${t.raffleId}, '10', ${null}, ${null}) as r`))
-    }
-    expect(rs.slice(0, 30).every((x) => x === null)).toBe(true)
-    expect(rs[30]).toMatch(/rate_limited/)
+    // Sin depender del minuto: el primer rechazo llega tras ≥ 30 llamadas (≤ 61 aunque se cruce de cubeta).
+    const r = await untilRateLimited(30, () => sql`select lookup_tickets(${t.tenantId}, ${t.raffleId}, '10', ${null}, ${null}) as r`)
+    expect(r.error).toMatch(/rate_limited/)
+    expect(r.ok).toBeGreaterThanOrEqual(30)
   })
 })
 
@@ -233,18 +230,12 @@ describe('proof_precheck', () => {
     expect(await err(check(rndPhone(), other.tenantId))).toMatch(/not_found/)
   })
   test('límite proof:phone 5 por 10 min → rate_limited (sin depender del reloj)', async () => {
-    const r = await reserve(t, [74])
-    // Ventana de 10 min con 5: el primer rate_limited llega en ≤ 11 llamadas aunque se cruce de cubeta.
-    let limited: string | null = null
-    let ok = 0
-    for (let i = 0; i < 11 && !limited; i++) {
-      const e = await err(check(r.phone))
-      if (e) limited = e
-      else ok++
-    }
-    expect(limited).toMatch(/rate_limited/)
-    expect(ok).toBeGreaterThanOrEqual(5)
+    const r0 = await reserve(t, [74])
+    const r = await untilRateLimited(5, () => check(r0.phone))
+    expect(r.error).toMatch(/rate_limited/)
+    expect(r.ok).toBeGreaterThanOrEqual(5)
   })
+
 })
 
 describe('release_expired', () => {

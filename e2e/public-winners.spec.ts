@@ -1,8 +1,10 @@
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
+import type postgres from 'postgres'
 import { clearProxyCache, credentials, storageStatePath } from './admin-helpers'
+import { demoTenantId, freeNumbers, sql } from './db'
 import { lockResource, unlockResource } from './phone-lock'
+import { withTestIp } from './test-ip'
 
 // Ganadores y ruleta en el sitio público (rifa demo D001). Crea un boleto pagado con un teléfono
 // exclusivo, registra el ganador con la RPC del panel (como el admin e2e) e inserta giros propios.
@@ -11,10 +13,10 @@ import { lockResource, unlockResource } from './phone-lock'
 // ganador de D001 y borra solo lo de esta corrida (giros y auditoría por id); `roulette_public` se toma
 // tras el candado y se restaura solo esa clave: por el panel y, si quedó distinta, con SQL (jsonb_set / quitar clave).
 const PHONE = '8990004242'
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 const SHOTS = process.env.SHOTS === '1'
 const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-16-plan-4-ruleta-ganadores-superadmin')
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('public-winners'))
 
 let tenantId = ''
 let adminUserId = ''
@@ -71,8 +73,7 @@ test.beforeAll(async () => {
   test.setTimeout(240_000)
   await lockResource('D001-winner', 200_000)
   locked = true
-  const [t] = await sql`select id from tenants where slug = 'demo'`
-  tenantId = t.id
+  tenantId = await demoTenantId()
   const [r] = await sql`
     select id, title, start_from, total_tickets, digits, is_sign, winner_ticket, winner_name, winner_image
     from raffles where tenant_id = ${tenantId} and code = 'D001'`
@@ -84,11 +85,7 @@ test.beforeAll(async () => {
   adminUserId = u.id as string
   await cleanup()
 
-  const [free] = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit 1`
-  paidNumber = free.n as number
+  ;[paidNumber] = await freeNumbers(raffle, 1)
   const [contact] = await sql`
     insert into contacts (tenant_id, phone, name, last_name, state)
     values (${tenantId}, ${PHONE}, 'JUANITO', 'PEREZGOMEZ', 'JALISCO') returning id`
@@ -113,7 +110,6 @@ test.afterAll(async () => {
     if (tenantId) await cleanup()
   } finally {
     if (locked) unlockResource('D001-winner')
-    await sql.end()
   }
 })
 
@@ -245,6 +241,7 @@ test.describe('ruleta pública', () => {
           } else {
             await sql`update tenants set settings = settings - 'roulette_public' where id = ${tenantId}`
           }
+          await clearProxyCache() // el proxy decide el 404 de /ruleta con las opciones en caché
         }
       } finally {
         unlockResource('demo-options')

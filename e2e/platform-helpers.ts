@@ -1,32 +1,13 @@
-import { createClient } from '@supabase/supabase-js'
 import type { Browser } from '@playwright/test'
-import { config } from 'dotenv'
-import postgres from 'postgres'
+import { serviceClient, sql, withSql } from './db'
 
-config({ path: '.env.test', quiet: true })
+export { serviceClient, withSql }
 
 /*
- * Utilidades de las pruebas de plataforma que crean un cliente propio (`e2e-<rand>`): conexión a la BD
- * por uso, cliente de servicio de Supabase (Auth admin y Storage) y la limpieza total de ese cliente.
- * Todo se filtra por el id del cliente de prueba: nunca toca `demo` ni otros clientes.
+ * Utilidades de las pruebas que crean un cliente propio (`e2e-<rand>`): Storage, la limpieza total de ese
+ * cliente y pasos de limpieza. Todo se filtra por el id del cliente de prueba: nunca toca `demo` ni otros
+ * clientes. La conexión y el cliente de servicio vienen de `./db`.
  */
-
-/** Conexión por uso (con `fullyParallel` las pruebas de un archivo pueden correr en workers distintos). */
-export async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
-  const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1, onnotice: () => {} })
-  try {
-    return await fn(sql)
-  } finally {
-    await sql.end()
-  }
-}
-
-/** Cliente de Supabase con service role (solo en las pruebas; nunca se imprime la llave). */
-export function serviceClient() {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 /** Rutas de todos los objetos bajo `prefix` (recursivo; las carpetas vienen con `id` null). */
 async function listObjects(bucket: string, prefix: string): Promise<string[]> {
@@ -64,14 +45,12 @@ export async function removeTenantStorage(tenantId: string): Promise<number> {
  * (cascada: dominios, miembros, rifas, boletos, contactos, comprobantes, giros, auditoría).
  */
 export async function deleteTestTenant(tenantId: string): Promise<void> {
-  const [t] = await withSql((sql) => sql<{ slug: string }[]>`select slug from tenants where id = ${tenantId}`)
+  const [t] = await sql<{ slug: string }[]>`select slug from tenants where id = ${tenantId}`
   if (!t) return
   if (!t.slug.startsWith('e2e-')) throw new Error(`No es un cliente de prueba: ${t.slug}`)
   await removeTenantStorage(tenantId)
-  await withSql(async (sql) => {
-    await sql`delete from rate_limits where position(${tenantId} in key) > 0`
-    await sql`delete from tenants where id = ${tenantId}`
-  })
+  await sql`delete from rate_limits where position(${tenantId} in key) > 0`
+  await sql`delete from tenants where id = ${tenantId}`
 }
 
 /**

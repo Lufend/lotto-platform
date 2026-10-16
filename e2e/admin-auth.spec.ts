@@ -1,17 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
-import postgres from 'postgres'
 import { credentials, loginAs, storageStatePath, submitLogin } from './admin-helpers'
+import { serviceClient, sql } from './db'
+import { withTestIp } from './test-ip'
 
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
-const authAdmin = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-}).auth.admin
-
-test.afterAll(async () => {
-  await sql.end()
-})
+const authAdmin = serviceClient().auth.admin
+test.use(withTestIp('admin-auth'))
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Panel' })
 

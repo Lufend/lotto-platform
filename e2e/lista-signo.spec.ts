@@ -1,45 +1,67 @@
-import { test, expect, type Page } from '@playwright/test'
-import { config } from 'dotenv'
-import postgres from 'postgres'
-import { clearProxyCache } from './admin-helpers'
+import { test, expect, type Page, type WebSocket } from '@playwright/test'
+import { createSiteTenant, newTestSlug, siteUrl, sql } from './db'
+import { deleteTestTenant } from './platform-helpers'
+import { withTestIp } from './test-ip'
 
-config({ path: '.env.test', quiet: true })
-
-// Rifa con signo creada solo para estas pruebas (cliente demo); se borra por id al terminar.
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
+// Rifa con signo DSIGN en un cliente propio `e2e-<rand>` (no en demo); se borra el cliente por id al terminar.
+const SLUG = newTestSlug()
 test.describe.configure({ mode: 'serial' })
+test.use({ baseURL: siteUrl(SLUG), ...withTestIp('lista-signo') })
 
-let raffleId: string | null = null
+let tenantId: string | null = null
+let raffleId = ''
 
 test.beforeAll(async () => {
-  const [tenant] = await sql`select id from tenants where slug = 'demo'`
-  await sql`delete from raffles where tenant_id = ${tenant.id} and code = 'DSIGN'`
-  const [r] = await sql`
+  const t = await createSiteTenant('Rifas Signo E2E', SLUG)
+  tenantId = t.id
+  const [r] = await sql<{ id: string }[]>`
     insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date,
                          is_active, is_ready_for_sale, is_sign, max_per_reservation)
-    values (${tenant.id}, 'DSIGN', 'Rifa signo', 'Rifa signo', 100, 3, 1, now() + interval '30 days', true, true, true, 50)
+    values (${t.id}, 'DSIGN', 'Rifa signo', 'Rifa signo', 100, 3, 1, now() + interval '30 days', true, true, true, 50)
     returning id`
   raffleId = r.id
-  await sql`insert into raffle_price_packages (tenant_id, raffle_id, qty, total) values (${tenant.id}, ${r.id}, 1, 59)`
-  await clearProxyCache() // rifa recién publicada: sin esperar el refresco del proxy
+  await sql`insert into raffle_price_packages (tenant_id, raffle_id, qty, total) values (${t.id}, ${r.id}, 1, 59)`
 })
 
 test.afterAll(async () => {
-  if (raffleId) await sql`delete from raffles where id = ${raffleId}`
-  await sql.end()
+  if (tenantId) await deleteTestTenant(tenantId)
 })
 
 const bar = (page: Page) => page.getByRole('region', { name: 'Tu selección' })
 const signSelect = (page: Page) => page.getByRole('combobox', { name: 'Signo' })
+const grid = (page: Page) => page.getByRole('grid', { name: 'Boletos' })
 
-test('cambiar de signo no deja la lista como desactualizada', async ({ page }) => {
-  test.setTimeout(45_000)
+/** Cuenta los `phx_join` al canal Realtime de la rifa y sus confirmaciones (`phx_reply` ok). */
+function watchJoins(page: Page) {
+  const topic = `realtime:raffle:${raffleId}`
+  const state = { joins: 0, joined: 0 }
+  page.on('websocket', (ws: WebSocket) => {
+    ws.on('framesent', (f) => {
+      const text = String(f.payload)
+      if (text.includes(topic) && text.includes('phx_join')) state.joins++
+    })
+    ws.on('framereceived', (f) => {
+      const text = String(f.payload)
+      if (text.includes(topic) && text.includes('phx_reply') && text.includes('"ok"')) state.joined++
+    })
+  })
+  return state
+}
+
+test('cambiar de signo no vuelve a suscribir el canal ni deja la lista como desactualizada', async ({ page }) => {
+  // Reloj falso: el aviso "Lista desactualizada" sale si el canal pasa 10 s sin estar suscrito; se adelanta
+  // el reloj en vez de esperar 10 s reales.
+  await page.clock.install()
+  const ws = watchJoins(page)
   await page.goto('/DSIGN-lista')
-  await expect(page.getByRole('grid', { name: 'Boletos' }).getByRole('button', { name: '001', exact: true })).toBeVisible()
+  await expect(grid(page).getByRole('button', { name: '001', exact: true })).toBeVisible()
+  await expect.poll(() => ws.joined, { message: 'el canal Realtime de la rifa se suscribe' }).toBe(1)
   await signSelect(page).selectOption({ label: 'Tauro' })
   await signSelect(page).selectOption({ label: 'Géminis' })
-  await page.waitForTimeout(11_500)
+  await expect(grid(page).getByRole('button', { name: '001', exact: true })).toBeVisible()
+  await page.clock.runFor(11_500)
   await expect(page.getByText('Lista desactualizada')).toHaveCount(0)
+  expect(ws.joins).toBe(1)
 })
 
 test('los resultados del buscador se limpian al cambiar de signo', async ({ page }) => {
@@ -53,6 +75,8 @@ test('los resultados del buscador se limpian al cambiar de signo', async ({ page
 })
 
 test('una maquinita en curso no agrega números al cambiar de signo', async ({ page }) => {
+  // Sin animación: al llegar la respuesta los números se agregarían en el acto (sin el temporizador de 1.2 s).
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
   await page.route('**/api/raffles/*/random*', async (route) => {
@@ -60,14 +84,19 @@ test('una maquinita en curso no agrega números al cambiar de signo', async ({ p
     await route.continue()
   })
   await page.goto('/DSIGN-lista')
-  await expect(page.getByRole('grid', { name: 'Boletos' }).getByRole('button', { name: '001', exact: true })).toBeVisible()
+  await expect(grid(page).getByRole('button', { name: '001', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'MAQUINITA DE LA SUERTE' }).click()
   await page.getByRole('button', { name: '3', exact: true }).click()
   const req = page.waitForRequest('**/api/raffles/*/random*')
   await page.getByRole('button', { name: 'GIRAR' }).click()
-  await req
+  const sent = await req
   await signSelect(page).selectOption({ label: 'Tauro' })
   release()
-  await page.waitForTimeout(2_000) // más que la animación de 1.2 s
-  await expect(bar(page)).toHaveCount(0)
+  // La petición se cancela al cambiar de signo o termina: en ambos casos la maquinita ya no debe agregar nada.
+  await sent.response().then((r) => r?.finished()).catch(() => {})
+  // Un clic posterior en la cuadrícula: la barra muestra solo ese número (la maquinita no agregó 3).
+  const cell = grid(page).getByRole('button', { name: '001', exact: true })
+  await cell.click()
+  await expect(cell).toHaveAttribute('aria-pressed', 'true')
+  await expect(bar(page).getByRole('button', { name: /^Quitar / })).toHaveCount(1)
 })

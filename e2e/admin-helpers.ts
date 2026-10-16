@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { expect, type Page } from '@playwright/test'
 import { config } from 'dotenv'
+import { lockResource, unlockResource } from './phone-lock'
 
 config({ path: '.env.test', quiet: true })
 
@@ -48,13 +49,23 @@ export async function loginAs(page: Page, role: E2ERole, next?: string) {
   if (role !== 'outsider') await expect(page).not.toHaveURL(/\/admin\/login/)
 }
 
+/** Candado de la caché del proxy: super-tenant.spec lo toma mientras depende de una entrada en caché. */
+export const PROXY_CACHE_LOCK = 'proxy-cache'
+
 /**
  * Vacía las cachés del proxy (cliente por host; rifas publicadas y opciones del sitio por cliente, 60 s) con
  * la ruta solo de desarrollo `POST /__dev/tenant-cache`. Úsala tras publicar una rifa o cambiar
  * `roulette_public` por SQL o el panel: el proxy refresca antes de responder 404, pero a lo más una vez cada 5 s
- * por cliente, y otra spec en paralelo pudo gastar ese refresco. Con `next start` (E2E_PROD) no hay ruta: no hace nada.
+ * por cliente, y otra spec en paralelo pudo gastar ese refresco. Vaciar es global: espera el candado
+ * `proxy-cache` (super-tenant.spec prueba la ventana en que el proxy aún tiene en caché un cliente "activo").
+ * Con `next start` (E2E_PROD) no hay ruta: no hace nada.
  */
 export async function clearProxyCache(): Promise<void> {
-  const res = await fetch('http://localhost:3000/__dev/tenant-cache', { method: 'POST' })
-  if (res.status !== 204 && !process.env.E2E_PROD) throw new Error(`No se pudo vaciar la caché del proxy (${res.status})`)
+  await lockResource(PROXY_CACHE_LOCK)
+  try {
+    const res = await fetch('http://localhost:3000/__dev/tenant-cache', { method: 'POST' })
+    if (res.status !== 204 && !process.env.E2E_PROD) throw new Error(`No se pudo vaciar la caché del proxy (${res.status})`)
+  } finally {
+    unlockResource(PROXY_CACHE_LOCK)
+  }
 }

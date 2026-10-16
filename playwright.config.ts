@@ -9,6 +9,11 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
+  // `next dev` compila rutas al vuelo y lee la BD de staging: con 5 workers algunas respuestas tardan 5–8 s
+  // (medido en el log del servidor), más que los 5 s por defecto de `expect`. Son esperas por condición, no
+  // reintentos: una aserción que pasa no espera de más.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   reporter: 'list',
   use: {
     baseURL: 'http://demo.localhost:3000',
@@ -17,7 +22,10 @@ export default defineConfig({
   projects: [
     // Inicia sesión una vez por rol del panel y guarda storageState en e2e/.auth/ (ver admin-helpers.ts).
     { name: 'setup', testMatch: /.*\.setup\.ts$/ },
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, dependencies: ['setup'] },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, dependencies: ['setup'], testIgnore: /perf\.spec\.ts$/ },
+    // Mediciones de rendimiento: después de toda la suite (sin carga de otros workers en el servidor de dev ni
+    // en la BD de staging). Si `chromium` falla, Playwright no corre este proyecto.
+    { name: 'perf', use: { ...devices['Desktop Chrome'] }, dependencies: ['chromium'], testMatch: /perf\.spec\.ts$/ },
   ],
   webServer: {
     command: 'npm run dev',

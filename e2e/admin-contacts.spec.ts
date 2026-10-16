@@ -1,17 +1,15 @@
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
-import { config } from 'dotenv'
 import { storageStatePath } from './admin-helpers'
+import { demoTenantId, freeNumbers, sql } from './db'
+import { withTestIp } from './test-ip'
 import { formatPhone } from '../lib/domain/phone'
 import { MESSAGES } from '../lib/domain/messages'
-
-config({ path: '.env.test', quiet: true })
 
 // Teléfono exclusivo de esta spec. La limpieza borra solo lo de este teléfono en el cliente demo (boletos,
 // reservas, contacto, llaves de rate limit) y el audit_log del contacto.
 const PHONE = '8990008888'
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('admin-contacts'))
 
 let tenantId = ''
 let raffle: { id: string; start_from: number; total_tickets: number; digits: number }
@@ -34,8 +32,8 @@ async function cleanup() {
 }
 
 test.beforeAll(async () => {
-  const [t] = await sql`select id, allowed_states, settings->>'phone_format' as phone_format from tenants where slug = 'demo'`
-  tenantId = t.id
+  tenantId = await demoTenantId()
+  const [t] = await sql`select allowed_states, settings->>'phone_format' as phone_format from tenants where id = ${tenantId}`
   if (t.allowed_states?.length) state = t.allowed_states[0]
   phoneText = formatPhone(PHONE, t.phone_format === 'center' ? 'center' : 'north')
   const [r] = await sql`select id, start_from, total_tickets, digits from raffles where tenant_id = ${tenantId} and code = 'D001'`
@@ -45,16 +43,9 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await cleanup()
-  await sql.end()
 })
 
-async function freeNumber(): Promise<number> {
-  const [row] = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit 1`
-  return row.n as number
-}
+const freeNumber = async () => (await freeNumbers(raffle, 1))[0]
 
 /** Intenta apartar en el sitio público y devuelve el diálogo. */
 async function tryReserve(page: Page, num: number) {

@@ -210,9 +210,21 @@ describe('suspensión', () => {
     })
   }
 
-  test('activo: ninguna escritura responde tenant_suspended', async () => {
+  test('activo: ninguna escritura responde tenant_suspended y una escritura válida sí se aplica', async () => {
     const out = await run(adminA.id, WRITES)
     expect(Object.entries(out).filter(([, m]) => m === 'tenant_suspended')).toEqual([])
+    // Prueba positiva (en transacción con rollback): marcar pagado el boleto 5 y cambiar el nombre del cliente.
+    const res = await asUser(adminA.id, async (tx) => {
+      const [{ r }] = await tx`select admin_mark_paid(${a.raffleId}, ${J([{ number: 5, sign: 0 }])}) as r`
+      await tx`select admin_update_tenant(${a.tenantId}, ${J({ name: 'Cliente activo E2E' })})`
+      await tx.unsafe('reset role')
+      const [k] = await tx`select status from tickets where raffle_id = ${a.raffleId} and number = 5`
+      const [t] = await tx`select name from tenants where id = ${a.tenantId}`
+      return { r, k, t }
+    })
+    expect(res.r).toBe(1)
+    expect(res.k.status).toBe('paid')
+    expect(res.t.name).toBe('Cliente activo E2E')
   })
 
   test('suspendido: toda escritura admin_* → tenant_suspended; lecturas funcionan; superadmin no se bloquea', async () => {

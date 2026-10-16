@@ -1,14 +1,15 @@
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
-import postgres from 'postgres'
 import { credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
+import { withSql } from './db'
+import { clearIpLimits, testIp, withTestIp } from './test-ip'
 
 // Plataforma (PLATFORM_DOMAIN = panel.localhost): landing, acceso de superadmin y alta de un cliente
 // `e2e-<rand>` con dominio `e2e-<rand>.localhost`. Vercel queda `skipped` (sin VERCEL_API_TOKEN en dev).
 // El primer administrador es el usuario E2E "outsider" (cuenta activa → solo membresía, sin correo).
 // Limpieza: solo el cliente creado aquí, por id (cascada: dominio, membresía, auditoría), en el
-// `finally` de la prueba. Conexión a la BD por uso (las pruebas del archivo corren en workers distintos).
+// `finally` de la prueba.
 const SHOTS = process.env.SHOTS === '1'
 const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-16-plan-4-ruleta-ganadores-superadmin')
 
@@ -17,16 +18,7 @@ const SLUG = `e2e-${RAND}`
 const DOMAIN = `${SLUG}.localhost`
 const NAME = `Rifas E2E ${RAND}`
 
-test.use({ baseURL: PLATFORM_URL })
-
-async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
-  const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1, onnotice: () => {} })
-  try {
-    return await fn(sql)
-  } finally {
-    await sql.end()
-  }
-}
+test.use({ baseURL: PLATFORM_URL, ...withTestIp('super') })
 
 /** Borra solo el cliente de esta corrida (slug aleatorio `e2e-<rand>`), por id. */
 async function deleteCreatedTenant() {
@@ -82,7 +74,7 @@ test('admin de un cliente en /super → acceso denegado', async ({ page }) => {
   await expect(page).toHaveURL(/\/super\/login$/)
 })
 
-test('superadmin: métricas → nuevo cliente → resultado con pasos → lista → su sitio', async ({ page, browser }) => {
+test('superadmin: métricas → nuevo cliente → resultado con pasos → lista → su sitio', async ({ page, browser }, info) => {
   test.skip(!hasCredentials('super') || !hasCredentials('outsider'), 'Sin usuarios E2E: ejecuta npm run e2e:users')
   test.setTimeout(90_000)
   try {
@@ -142,7 +134,8 @@ test('superadmin: métricas → nuevo cliente → resultado con pasos → lista 
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS_DIR, 'task-5-clientes-1280.png'), fullPage: true })
 
     // El sitio del cliente nuevo responde en su host (regla de desarrollo <slug>.localhost).
-    const ctx = await browser.newContext()
+    const siteIp = testIp('super-sitio', info)
+    const ctx = await browser.newContext({ extraHTTPHeaders: { 'x-forwarded-for': siteIp } })
     try {
       const site = await ctx.newPage()
       const res = await site.goto(`http://${DOMAIN}:3000/`)
@@ -151,6 +144,7 @@ test('superadmin: métricas → nuevo cliente → resultado con pasos → lista 
       await expect(site.getByText('Sitio no configurado')).toHaveCount(0)
     } finally {
       await ctx.close()
+      await clearIpLimits(siteIp)
     }
 
     // Cerrar sesión.

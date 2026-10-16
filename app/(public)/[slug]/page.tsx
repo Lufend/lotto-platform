@@ -7,6 +7,13 @@ import { RaffleList } from '@/components/public/raffle/RaffleList'
 import { Verifier } from '@/components/public/raffle/Verifier'
 import { TicketView } from '@/components/public/raffle/TicketView'
 
+/**
+ * Sitio público: todo depende del cliente de la request y se lee en cada visita, así que la navegación espera al
+ * servidor a propósito en lugar de transmitir un esqueleto (las páginas de rifa además responden 404/redirección
+ * reales desde el render). Mismo criterio que el layout `(public)`; sin esto, `next dev` avisa "uncached data".
+ */
+export const instant = false
+
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v
 }

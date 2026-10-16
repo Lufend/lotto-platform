@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
-import postgres from 'postgres'
 import { credentials, storageStatePath } from './admin-helpers'
+import { demoTenantId, freeNumbers, sql } from './db'
+import { withTestIp } from './test-ip'
 
 // Teléfono de prueba exclusivo de esta spec: la limpieza borra solo lo de este teléfono en el cliente demo.
 const PHONE = '8990005555'
-const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 test.describe.configure({ mode: 'serial' })
+test.use(withTestIp('admin-dashboard'))
 
 let tenantId = ''
 let raffle: { id: string; start_from: number; total_tickets: number }
@@ -25,8 +26,8 @@ async function cleanup() {
 }
 
 test.beforeAll(async () => {
-  const [t] = await sql`select id, allowed_states from tenants where slug = 'demo'`
-  tenantId = t.id
+  tenantId = await demoTenantId()
+  const [t] = await sql`select allowed_states from tenants where id = ${tenantId}`
   if (t.allowed_states?.length) state = t.allowed_states[0]
   const [r] = await sql`select id, start_from, total_tickets from raffles where tenant_id = ${tenantId} and code = 'D001'`
   raffle = r as typeof raffle
@@ -34,26 +35,16 @@ test.beforeAll(async () => {
 })
 test.afterAll(async () => {
   await cleanup()
-  await sql.end()
 })
 
-async function freeNumbers(k: number): Promise<number[]> {
-  const rows = await sql`
-    select n from generate_series(${raffle.start_from}::int, ${raffle.start_from + raffle.total_tickets - 1}::int) n
-    where not exists (select 1 from tickets t where t.raffle_id = ${raffle.id} and t.sign = 0 and t.number = n)
-    order by random() limit ${k}`
-  return rows.map((r) => r.n as number)
-}
-
-/** Valor numérico de una tarjeta de indicador por su etiqueta. */
-async function statValue(page: Page, label: string): Promise<string> {
-  const card = page.getByRole('region', { name: 'Resumen' }).locator('div, a').filter({ has: page.getByText(label, { exact: true }) }).last()
-  return (await card.locator('p').nth(1).innerText()).trim()
+/** Valor de una tarjeta de indicador (`data-testid="stat-<id>"`, ver DashboardView). */
+async function statValue(page: Page, id: string): Promise<string> {
+  return (await page.getByTestId(`stat-${id}`).getByTestId('stat-value').innerText()).trim()
 }
 const toNumber = (s: string) => Number(s.replace(/[^\d.]/g, ''))
 
 test('apartados públicos (2 boletos) y uno del vendedor aparecen en el tablero', async ({ request }) => {
-  const nums = await freeNumbers(3)
+  const nums = await freeNumbers(raffle, 3)
   const res = await request.post('/api/reserve', {
     data: {
       raffleId: raffle.id,
@@ -98,8 +89,8 @@ test.describe('admin', () => {
   test('ve indicadores, tablas y enlace a comprobantes', async ({ page }) => {
     await page.goto('/admin?rifa=D001')
     await expect(page.getByRole('heading', { name: 'Inicio', level: 1 })).toBeVisible()
-    expect(toNumber(await statValue(page, 'Apartados'))).toBeGreaterThanOrEqual(2)
-    expect(toNumber(await statValue(page, '$ Pendiente'))).toBeGreaterThanOrEqual(118)
+    expect(toNumber(await statValue(page, 'reserved'))).toBeGreaterThanOrEqual(2)
+    expect(toNumber(await statValue(page, 'pending'))).toBeGreaterThanOrEqual(118)
     for (const l of ['Vendidos', 'En revisión', 'Libres', '$ Confirmado']) {
       await expect(page.getByRole('region', { name: 'Resumen' }).getByText(l, { exact: true })).toBeVisible()
     }
@@ -155,7 +146,7 @@ test.describe('vendedor', () => {
   test('ve "Tus números" y solo lo suyo', async ({ page }) => {
     await page.goto('/admin?rifa=D001')
     await expect(page.getByRole('heading', { name: 'Tus números', level: 1 })).toBeVisible()
-    expect(toNumber(await statValue(page, 'Apartados'))).toBeGreaterThanOrEqual(1)
+    expect(toNumber(await statValue(page, 'reserved'))).toBeGreaterThanOrEqual(1)
     await expect(page.getByRole('region', { name: 'Por vendedor' })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Resumen' }).getByText('Libres', { exact: true })).toHaveCount(0)
   })
