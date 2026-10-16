@@ -402,7 +402,7 @@ describe('contactos', () => {
     expect(JSON.stringify(r.au.data ?? {})).not.toMatch(/MAR|ana|L[OÓ]PEZ|TAMAULIPAS|7\d{9}/i)
     expect(await callErr(adminA.id, (tx) => tx`select admin_update_contact(${c.id}, ${''}, null, null)`))
       .toEqual({ message: 'invalid_input', detail: 'name' })
-    expect(await callErr(adminA.id, (tx) => tx`select admin_update_contact(${c.id}, ${'A'}, ${'x'.repeat(61)}, null)`))
+    expect(await callErr(adminA.id, (tx) => tx`select admin_update_contact(${c.id}, ${'A'}, ${'x'.repeat(101)}, null)`))
       .toEqual({ message: 'invalid_input', detail: 'last_name' })
   })
 
