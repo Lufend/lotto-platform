@@ -191,12 +191,59 @@ describe('attach_proof', () => {
     const [{ n }] = await sql`select count(*)::int as n from payment_proofs where raffle_id = ${t.raffleId} and contact_id = (select id from contacts where tenant_id = ${t.tenantId} and phone = ${r.phone})`
     expect(n).toBe(0)
   })
-  test('límite 5 por 10 min', async () => {
+  test('ya no consume proof:phone (lo consume proof_precheck): 6 subidas seguidas → ok', async () => {
     const r = await reserve(t, [40])
     const rs = []
-    for (let i = 0; i < 6; i++) rs.push(await err(attach(r.phone)))
-    expect(rs.slice(0, 5).every((x) => x === null)).toBe(true)
-    expect(rs[5]).toMatch(/rate_limited/)
+    for (let i = 0; i < 6; i++) rs.push(await err(attach(r.phone, pth(`l${i}.jpg`))))
+    expect(rs.every((x) => x === null)).toBe(true)
+  })
+})
+
+describe('proof_precheck', () => {
+  let t: Tenant
+  beforeAll(async () => {
+    t = await tenant()
+  })
+  const check = (phone: string, tid = t.tenantId, raffleId = t.raffleId): Promise<any> =>
+    sql`select proof_precheck(${tid}, ${raffleId}, ${phone}, ${nextIp()})`.then(() => null)
+
+  test('con reserved o in_review → ok y no cambia boletos ni crea comprobantes', async () => {
+    const r = await reserve(t, [70, 71])
+    expect(await err(check(r.phone))).toBeNull()
+    const tk = await sql`select status from tickets where reservation_id = ${r.reservation_id}`
+    expect(tk.every((x) => x.status === 'reserved')).toBe(true)
+    await sql`update tickets set status = 'in_review' where reservation_id = ${r.reservation_id}`
+    expect(await err(check(r.phone))).toBeNull()
+    const [{ n }] = await sql`select count(*)::int as n from payment_proofs where raffle_id = ${t.raffleId}
+      and contact_id = (select id from contacts where tenant_id = ${t.tenantId} and phone = ${r.phone})`
+    expect(n).toBe(0)
+  })
+  test('sin apartados, solo pagados o de otra rifa → no_reserved_tickets', async () => {
+    expect(await err(check(rndPhone()))).toMatch(/no_reserved_tickets/)
+    const r = await reserve(t, [72])
+    await sql`update tickets set status = 'paid', paid_at = now() where reservation_id = ${r.reservation_id}`
+    expect(await err(check(r.phone))).toMatch(/no_reserved_tickets/)
+    const other = await tenant()
+    const o = await reserve(other, [73])
+    expect(await err(check(o.phone))).toMatch(/no_reserved_tickets/)
+  })
+  test('teléfono inválido y rifa de otro tenant', async () => {
+    expect(await err(check('123'))).toMatch(/invalid_input/)
+    const other = await tenant()
+    expect(await err(check(rndPhone(), other.tenantId))).toMatch(/not_found/)
+  })
+  test('límite proof:phone 5 por 10 min → rate_limited (sin depender del reloj)', async () => {
+    const r = await reserve(t, [74])
+    // Ventana de 10 min con 5: el primer rate_limited llega en ≤ 11 llamadas aunque se cruce de cubeta.
+    let limited: string | null = null
+    let ok = 0
+    for (let i = 0; i < 11 && !limited; i++) {
+      const e = await err(check(r.phone))
+      if (e) limited = e
+      else ok++
+    }
+    expect(limited).toMatch(/rate_limited/)
+    expect(ok).toBeGreaterThanOrEqual(5)
   })
 })
 

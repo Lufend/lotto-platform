@@ -2,7 +2,7 @@ import 'server-only'
 import { logApiError } from '@/lib/api/errors'
 import { fail, failRpc, json, resolveRaffle } from '@/lib/api/read-common'
 import { normalizePhone } from '@/lib/domain/phone'
-import { tenantIdFrom } from '@/lib/request'
+import { clientIp, tenantIdFrom } from '@/lib/request'
 import { createServiceClient } from '@/lib/supabase/service'
 import { MIME_EXT, magicMatches } from '@/lib/files/magic'
 
@@ -14,7 +14,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const EXT: Partial<Record<string, string>> = MIME_EXT
 
-/** POST /api/proofs — multipart {raffleId, phone, file}: sube el comprobante y llama `attach_proof`. */
+/**
+ * POST /api/proofs — multipart {raffleId, phone, file}: `proof_precheck` (boletos reserved/in_review y límite
+ * `proof:phone`) antes de cualquier escritura en Storage; luego sube el comprobante y llama `attach_proof`.
+ */
 export async function handleProof(req: Request): Promise<Response> {
   const headerTenant = tenantIdFrom(req)
   if (!headerTenant || !UUID.test(headerTenant)) return fail('not_found')
@@ -59,8 +62,13 @@ export async function handleProof(req: Request): Promise<Response> {
   }
   if (!magicMatches(file.type, bytes)) return fail('unsupported_type')
 
-  const path = `${tenantId}/${raffle.id}/${phone}/${crypto.randomUUID()}.${ext}`
   const db = createServiceClient()
+  const { error: preErr } = await db.rpc('proof_precheck', {
+    p_tenant_id: tenantId, p_raffle_id: raffle.id, p_phone: phone, p_client_ip: clientIp(req),
+  })
+  if (preErr) return failRpc('proofs', preErr)
+
+  const path = `${tenantId}/${raffle.id}/${phone}/${crypto.randomUUID()}.${ext}`
   const bucket = db.storage.from('proofs')
   const { error: upErr } = await bucket.upload(path, bytes, { contentType: file.type, upsert: false })
   if (upErr) {

@@ -5,6 +5,23 @@ const grid = (page: Page) => page.getByRole('grid', { name: 'Boletos' })
 const bar = (page: Page) => page.getByRole('region', { name: 'Tu selección' })
 
 test.describe('lista D001', () => {
+  test('10 recargas normales desde una IP → el mapa de ocupados responde 200 cada vez (read:ip)', async ({ browser }) => {
+    const ip = `10.66.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`
+    const ctx = await browser.newContext({ baseURL: 'http://demo.localhost:3000', extraHTTPHeaders: { 'x-forwarded-for': ip } })
+    const page = await ctx.newPage()
+    try {
+      for (let i = 0; i < 10; i++) {
+        const bitmap = page.waitForResponse((r) => /\/api\/raffles\/[^/]+\/bitmap/.test(r.url()))
+        if (i === 0) await page.goto('/D001-lista')
+        else await page.reload()
+        expect((await bitmap).status()).toBe(200)
+        await expect(grid(page).getByRole('button', { name: '00001', exact: true })).toBeVisible()
+      }
+    } finally {
+      await ctx.close()
+    }
+  })
+
   test('clic en un boleto libre → barra 1 BOLETO POR $59', async ({ page }) => {
     await page.goto('/D001-lista')
     await expect(page.getByRole('heading', { level: 1, name: /Rifa demo/i })).toBeVisible()

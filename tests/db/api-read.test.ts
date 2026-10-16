@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createTenant, sql } from './helpers'
-import { handleBitmap, handleRandom, handleSearch } from '@/lib/api/raffle-read'
+import { handleBitmap, handleRandom, handleRoulette, handleSearch } from '@/lib/api/raffle-read'
 import { handleContact } from '@/lib/api/contact'
 import { handleTickets } from '@/lib/api/tickets'
 import { bitmapFromBase64, isTaken } from '@/lib/domain/bitmap'
 
 afterAll(async () => {
+  // Solo cubetas de esta prueba (IPs 10.77.x.x).
+  await sql`delete from rate_limits where key like 'read:ip:10.77.%'`
   await sql.end()
 })
 
@@ -124,4 +126,41 @@ describe('API de lectura', () => {
     expect(limited).not.toBeNull()
     expect((await limited!.json()).error).toBe('rate_limited')
   })
+
+  test('10 recargas normales desde una IP (bitmap + ruleta por carga) → todas 200', async () => {
+    await sql`update tenants set settings = settings || '{"roulette_public": true}'::jsonb where id = ${t.tenantId}`
+    const mine = ip()
+    for (let i = 0; i < 10; i++) {
+      expect((await handleBitmap(req(`/x`, t.tenantId, mine), t.raffleId)).status).toBe(200)
+      expect((await handleRoulette(req(`/x`, t.tenantId, mine), t.raffleId)).status).toBe(200)
+    }
+  })
+
+  test('read:ip 120/min compartido por bitmap/search/random/ruleta → 429; otra IP sigue en 200', async () => {
+    await sql`update tenants set settings = settings || '{"roulette_public": true}'::jsonb where id = ${t.tenantId}`
+    const mine = ip()
+    const calls = [
+      () => handleBitmap(req(`/x`, t.tenantId, mine), t.raffleId),
+      () => handleSearch(req(`/x?mode=contains&q=5`, t.tenantId, mine), t.raffleId),
+      () => handleRandom(req(`/x?count=1`, t.tenantId, mine), t.raffleId),
+      () => handleRoulette(req(`/x`, t.tenantId, mine), t.raffleId),
+    ]
+    // Cubeta de 1 minuto con 120: si las cuatro rutas comparten la cubeta, el primer 429 llega a más tardar
+    // en la llamada 241 aunque se cruce de cubeta (con cubetas separadas tardaría ≥ 481). Sin depender del minuto.
+    let limited: Response | null = null
+    let ok = 0
+    for (let i = 0; i < 241 && !limited; i++) {
+      const res = await calls[i % calls.length]()
+      if (res.status === 429) limited = res
+      else {
+        expect(res.status).toBe(200)
+        ok++
+      }
+    }
+    expect(limited).not.toBeNull()
+    expect(ok).toBeGreaterThanOrEqual(120)
+    expect(limited!.headers.get('cache-control')).toBe('no-store')
+    expect((await limited!.json()).error).toBe('rate_limited')
+    expect((await handleBitmap(req(`/x`, t.tenantId, ip()), t.raffleId)).status).toBe(200)
+  }, 180_000)
 })

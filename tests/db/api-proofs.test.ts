@@ -1,10 +1,49 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { createTenant, sql } from './helpers'
 import { handleProof, MAX_PROOF_BYTES } from '@/lib/api/proofs'
 import { handleReserve } from '@/lib/api/reserve'
 import { createServiceClient } from '@/lib/supabase/service'
+import { MESSAGES } from '@/lib/api/errors'
+
+// Registra cada escritura en Storage que hace el handler (sin cambiar su comportamiento).
+const uploads = vi.hoisted(() => [] as string[])
+vi.mock('@/lib/supabase/service', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('@/lib/supabase/service')>()
+  return {
+    ...mod,
+    createServiceClient: () => {
+      const client = mod.createServiceClient()
+      const from = client.storage.from.bind(client.storage)
+      client.storage.from = (bucket: string) => {
+        const api = from(bucket)
+        const upload = api.upload.bind(api)
+        api.upload = (path, ...rest) => {
+          uploads.push(`${bucket}/${path}`)
+          return upload(path, ...rest)
+        }
+        return api
+      }
+      return client
+    },
+  }
+})
 
 const storage = () => createServiceClient().storage.from('proofs')
+
+/** Lista (recursiva) los objetos del bucket bajo el prefijo `prefix`. */
+async function listBucket(prefix: string): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (p: string) => {
+    const { data, error } = await storage().list(p, { limit: 1000 })
+    if (error) throw error
+    for (const e of data ?? []) {
+      if (e.id) out.push(`${p}/${e.name}`)
+      else await walk(`${p}/${e.name}`)
+    }
+  }
+  await walk(prefix)
+  return out.sort()
+}
 
 let ipSeq = 0
 const ip = () => `10.79.${Math.floor(Math.random() * 250)}.${(ipSeq++ % 250) + 1}`
@@ -58,6 +97,9 @@ describe('API de comprobante', () => {
       await walk(tid)
       if (paths.length) await storage().remove(paths)
     }
+    for (const tid of [t?.tenantId, other?.tenantId].filter(Boolean) as string[]) {
+      await sql`delete from rate_limits where key like ${'proof:phone:' + tid + ':%'}`
+    }
     await t?.cleanup()
     await other?.cleanup()
     await sql.end()
@@ -108,6 +150,54 @@ describe('API de comprobante', () => {
     expect(after).toEqual(before)
     expect(after.some((n) => n.includes(`/${p}/`))).toBe(false)
   })
+
+  test('pre-chequeo: sin apartados → 422 sin ninguna escritura en Storage (prefijo del tenant igual)', async () => {
+    const p = phone()
+    const before = await listBucket(t.tenantId)
+    const n = uploads.length
+    const res = await handleProof(proofReq(t.tenantId, { raffleId: t.raffleId, phone: p, file: new File([JPG], 'c.jpg', { type: 'image/jpeg' }) }))
+    expect(res.status).toBe(422)
+    expect((await res.json()).message).toBe(MESSAGES.no_reserved_tickets)
+    expect(uploads.length).toBe(n)
+    expect(await listBucket(t.tenantId)).toEqual(before)
+  })
+
+  test('pre-chequeo: boletos ya pagados (sin reserved/in_review) → 422 sin escritura', async () => {
+    const p = phone()
+    await reserved(p, [50])
+    await sql`update tickets set status = 'paid', paid_at = now() where raffle_id = ${t.raffleId} and number = 50`
+    const n = uploads.length
+    const res = await handleProof(proofReq(t.tenantId, { raffleId: t.raffleId, phone: p, file: new File([JPG], 'c.jpg', { type: 'image/jpeg' }) }))
+    expect(res.status).toBe(422)
+    expect(uploads.length).toBe(n)
+  })
+
+  test('proof:phone: el 429 llega sin escribir en Storage y cada subida cuenta una sola vez', async () => {
+    const p = phone()
+    await reserved(p, [60])
+    const file = () => new File([JPG], 'c.jpg', { type: 'image/jpeg' })
+    // Límite 5 por cubeta de 10 min. Con conteo único el primer 429 llega tras ≥ 5 subidas aunque se cruce
+    // de cubeta; si pre-chequeo y attach_proof contaran ambos, llegaría tras ≤ 4. Sin depender del reloj.
+    let limited: Response | null = null
+    let ok = 0
+    for (let i = 0; i < 11 && !limited; i++) {
+      const n = uploads.length
+      const res = await handleProof(proofReq(t.tenantId, { raffleId: t.raffleId, phone: p, file: file() }))
+      if (res.status === 429) {
+        limited = res
+        expect(uploads.length).toBe(n)
+      } else {
+        expect(res.status).toBe(200)
+        expect(uploads.length).toBe(n + 1)
+        ok++
+      }
+    }
+    expect(limited).not.toBeNull()
+    expect((await limited!.json()).message).toBe(MESSAGES.rate_limited)
+    expect(ok).toBeGreaterThanOrEqual(5)
+    const objs = (await listBucket(t.tenantId)).filter((n) => n.includes(`/${p}/`))
+    expect(objs).toHaveLength(ok)
+  }, 120_000)
 
   test('archivo de 5 MB → 413 file_too_large y sin objeto', async () => {
     const p = phone()

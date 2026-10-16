@@ -4,13 +4,18 @@ import { fail, failRpc, json, parseSign, resolveRaffle } from '@/lib/api/read-co
 import { logApiError } from '@/lib/api/errors'
 import { getTenantConfig } from '@/lib/public-data'
 import { parseDraws } from '@/lib/domain/roulette'
+import { clientIp } from '@/lib/request'
+
+// Las cuatro lecturas comparten el límite `read:ip:<ip>` (120/min, migración 0026): las RPC `*_limited`.
 
 export async function handleBitmap(req: Request, raffleId: string): Promise<Response> {
   const r = await resolveRaffle(req, raffleId)
   if (r instanceof Response) return r
   const sign = parseSign(new URL(req.url), r.raffle)
   if (sign === null) return fail('invalid_input')
-  const { data, error } = await createServiceClient().rpc('get_taken_bitmap', { p_raffle_id: raffleId, p_sign: sign })
+  const { data, error } = await createServiceClient().rpc('get_taken_bitmap_limited', {
+    p_raffle_id: raffleId, p_sign: sign, p_client_ip: clientIp(req),
+  })
   if (error) return failRpc('bitmap', error)
   const { total_tickets: total, start_from: startFrom, digits } = r.raffle
   return json({ raffleId, total, startFrom, digits, sign, bitmap: data })
@@ -24,8 +29,8 @@ export async function handleSearch(req: Request, raffleId: string): Promise<Resp
   const mode = url.searchParams.get('mode')
   const q = url.searchParams.get('q') ?? ''
   if (sign === null || (mode !== 'exact' && mode !== 'contains') || !/^\d+$/.test(q) || q.length > 20) return fail('invalid_input')
-  const { data, error } = await createServiceClient().rpc('search_numbers', {
-    p_raffle_id: raffleId, p_mode: mode, p_query: q, p_sign: sign,
+  const { data, error } = await createServiceClient().rpc('search_numbers_limited', {
+    p_raffle_id: raffleId, p_mode: mode, p_query: q, p_sign: sign, p_client_ip: clientIp(req),
   })
   if (error) return failRpc('search', error)
   return json({ numbers: data ?? [] })
@@ -39,8 +44,8 @@ export async function handleRandom(req: Request, raffleId: string): Promise<Resp
   const rawCount = url.searchParams.get('count') ?? ''
   const count = /^\d+$/.test(rawCount) ? Number(rawCount) : NaN
   if (sign === null || !(count >= 1 && count <= 1000)) return fail('invalid_input')
-  const { data, error } = await createServiceClient().rpc('random_available', {
-    p_raffle_id: raffleId, p_count: count, p_sign: sign,
+  const { data, error } = await createServiceClient().rpc('random_available_limited', {
+    p_raffle_id: raffleId, p_count: count, p_sign: sign, p_client_ip: clientIp(req),
   })
   if (error) return failRpc('random', error)
   return json({ numbers: data ?? [] })
@@ -61,7 +66,9 @@ export async function handleRoulette(req: Request, raffleId: string): Promise<Re
     return fail('internal')
   }
   if (!isPublic || !r.raffle.is_active) return fail('not_found')
-  const { data, error } = await createServiceClient().rpc('public_roulette_draws', { p_raffle_id: raffleId, p_limit: 20 })
+  const { data, error } = await createServiceClient().rpc('public_roulette_draws_limited', {
+    p_raffle_id: raffleId, p_limit: 20, p_client_ip: clientIp(req),
+  })
   if (error) return failRpc('roulette', error)
   return json({ draws: parseDraws(data) })
 }
