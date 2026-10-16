@@ -55,3 +55,6 @@ supabase/.temp/
 
 # fixture generado por e2e/verificador.spec.ts
 /e2e/fixtures/comprobante.jpg
+
+# macOS
+.DS_Store
