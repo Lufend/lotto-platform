@@ -5,8 +5,8 @@ import { IMAGE_MIMES, MIME_EXT, magicMatches, type SniffableMime } from '@/lib/f
 export const PUBLIC_ASSETS_BUCKET = 'public-assets'
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
-export type ImageKind = 'logo' | 'cover' | 'prize' | 'ticket'
-const KINDS: readonly ImageKind[] = ['logo', 'cover', 'prize', 'ticket']
+export type ImageKind = 'logo' | 'cover' | 'prize' | 'ticket' | 'winner'
+const KINDS: readonly ImageKind[] = ['logo', 'cover', 'prize', 'ticket', 'winner']
 
 export type ImageUploadCode = 'invalid_input' | 'file_too_large' | 'unsupported_type' | 'internal'
 

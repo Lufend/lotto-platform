@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { House, Ticket, Hash, Receipt, Users, Settings, Menu, type LucideIcon } from 'lucide-react'
+import { House, Ticket, Hash, Receipt, Users, Trophy, Settings, Menu, type LucideIcon } from 'lucide-react'
 import { isNavActive, navItemsFor, type Role } from '@/lib/admin/member'
 import { Button } from '@/components/ui/button'
 import {
@@ -18,6 +18,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/admin/boletos': Hash,
   '/admin/comprobantes': Receipt,
   '/admin/participantes': Users,
+  '/admin/ruleta': Trophy,
   '/admin/configuracion': Settings,
 }
 

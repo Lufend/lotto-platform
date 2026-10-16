@@ -1,0 +1,147 @@
+'use server'
+
+import { refresh } from 'next/cache'
+import { requireMember, type MemberContext } from '@/lib/admin/session'
+import { createServerSupabase } from '@/lib/supabase/server'
+import { MESSAGES, logApiError, rpcErrorCode } from '@/lib/api/errors'
+import { invalidateTenantPublicData } from '@/lib/admin/cache'
+import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
+import { getRouletteRaffle, lookupTicket, readDrawHolder, type Holder, type RouletteRaffle, type TicketLookup } from '@/lib/admin/roulette'
+import { validWinnerKey, type WinnerSource } from '@/lib/admin/roulette-wheel'
+
+/**
+ * Acciones de "Ruleta y ganadores" (solo admin/superadmin). El giro lo decide el servidor
+ * (`admin_roulette_spin`, pgcrypto); el navegador solo anima el resultado. Registrar o quitar el
+ * ganador invalida los datos públicos del cliente para que el sitio lo muestre al instante.
+ */
+
+type Fail = { ok: false; error: string }
+
+export type SpinResult =
+  | { ok: true; drawId: string; number: number; sign: number; holderMasked: string; holder: Holder; totalPaid: number }
+  | Fail
+
+export type SetWinnerResult = { ok: true; sold: boolean; winnerTicket: string; winnerName: string } | Fail
+
+export type LookupResult = ({ ok: true } & TicketLookup) | Fail
+
+export type UploadWinnerImageResult = { ok: true; url: string } | Fail
+
+const NO_PAID = 'Esta rifa todavía no tiene boletos pagados.'
+
+async function context(raffleId: unknown): Promise<{ member: MemberContext; raffle: RouletteRaffle } | Fail> {
+  const member = await requireMember(['admin', 'superadmin'])
+  if (typeof raffleId !== 'string') return { ok: false, error: MESSAGES.invalid_input }
+  try {
+    const raffle = await getRouletteRaffle(member.tenantId, raffleId)
+    return raffle ? { member, raffle } : { ok: false, error: MESSAGES.not_found }
+  } catch (err) {
+    logApiError('admin_roulette_raffle', err)
+    return { ok: false, error: MESSAGES.internal }
+  }
+}
+
+function rpcFailure(name: string, error: { code?: string; message?: string }): Fail {
+  if (error.message?.trim() === 'no_paid_tickets') return { ok: false, error: NO_PAID }
+  const code = rpcErrorCode(error)
+  if (code === 'internal') logApiError(name, error)
+  return { ok: false, error: code === 'invalid_input' ? 'Revisa el número y el signo.' : MESSAGES[code] }
+}
+
+/** Gira la ruleta: el servidor elige un boleto pagado al azar y guarda el giro en el historial. */
+export async function spinRoulette(raffleId: string): Promise<SpinResult> {
+  const ctx = await context(raffleId)
+  if ('ok' in ctx) return ctx
+  const supabase = await createServerSupabase()
+  const { data, error } = await supabase.rpc('admin_roulette_spin', { p_raffle_id: ctx.raffle.id })
+  if (error) return rpcFailure('admin_roulette_spin', error)
+  const d = data as { draw_id: string; number: number; sign: number; holder_masked: string; total_paid: number }
+  let holder: Holder = null
+  try {
+    holder = await readDrawHolder(ctx.member.tenantId, d.draw_id)
+  } catch (err) {
+    // El giro ya quedó guardado: se muestra con el nombre enmascarado.
+    logApiError('admin_roulette_holder', err)
+  }
+  // Sin refresh aquí: el cliente refresca el historial cuando la rueda se detiene.
+  return {
+    ok: true,
+    drawId: d.draw_id,
+    number: Number(d.number),
+    sign: Number(d.sign),
+    holderMasked: d.holder_masked ?? '',
+    holder,
+    totalPaid: Number(d.total_paid),
+  }
+}
+
+/** Busca el boleto (número + signo) para el ganador por Lotería Nacional. */
+export async function lookupWinnerTicket(raffleId: string, number: number, sign: number): Promise<LookupResult> {
+  const ctx = await context(raffleId)
+  if ('ok' in ctx) return ctx
+  if (!validWinnerKey(ctx.raffle, number, sign)) return { ok: false, error: 'Revisa el número y el signo.' }
+  try {
+    return { ok: true, ...(await lookupTicket(ctx.member.tenantId, ctx.raffle.id, number, sign)) }
+  } catch (err) {
+    logApiError('admin_lookup_winner', err)
+    return { ok: false, error: MESSAGES.internal }
+  }
+}
+
+/** Registra el ganador de la rifa (nombre enmascarado en el sitio; "Número no vendido" si no está pagado). */
+export async function setWinner(
+  raffleId: string,
+  number: number,
+  sign: number,
+  source: WinnerSource,
+  image: string | null,
+): Promise<SetWinnerResult> {
+  const ctx = await context(raffleId)
+  if ('ok' in ctx) return ctx
+  if (!validWinnerKey(ctx.raffle, number, sign)) return { ok: false, error: 'Revisa el número y el signo.' }
+  if (source !== 'roulette' && source !== 'lottery' && source !== 'manual') return { ok: false, error: MESSAGES.invalid_input }
+  const img = typeof image === 'string' && image.trim() ? image.trim() : null
+  if (img !== null && (!img.startsWith('https://') || img.length > 2000)) return { ok: false, error: 'Imagen no válida.' }
+  const supabase = await createServerSupabase()
+  const { data, error } = await supabase.rpc('admin_set_winner', {
+    p_raffle_id: ctx.raffle.id,
+    p_number: number,
+    p_sign: sign,
+    p_source: source,
+    p_image: img,
+  })
+  if (error) return rpcFailure('admin_set_winner', error)
+  invalidateTenantPublicData(ctx.member.tenantId)
+  refresh()
+  const d = data as { sold: boolean; winner_ticket: string; winner_name: string }
+  return { ok: true, sold: !!d.sold, winnerTicket: d.winner_ticket, winnerName: d.winner_name }
+}
+
+/** Quita el ganador de la rifa (número, nombre e imagen). */
+export async function clearWinner(raffleId: string): Promise<{ ok: true } | Fail> {
+  const ctx = await context(raffleId)
+  if ('ok' in ctx) return ctx
+  const supabase = await createServerSupabase()
+  const { error } = await supabase.rpc('admin_clear_winner', { p_raffle_id: ctx.raffle.id })
+  if (error) return rpcFailure('admin_clear_winner', error)
+  invalidateTenantPublicData(ctx.member.tenantId)
+  refresh()
+  return { ok: true }
+}
+
+/** Sube la imagen del ganador (`<tenant>/winner/<uuid>.<ext>`); se guarda al registrar el ganador. */
+export async function uploadWinnerImage(formData: FormData): Promise<UploadWinnerImageResult> {
+  const member = await requireMember(['admin', 'superadmin'])
+  const file = formData.get('file')
+  if (!(file instanceof File)) return { ok: false, error: MESSAGES.invalid_input }
+  try {
+    return { ok: true, url: await uploadPublicImage(member.tenantId, 'winner', file) }
+  } catch (err) {
+    if (err instanceof ImageUploadError) {
+      if (err.code === 'internal') logApiError('admin_upload_winner', err.cause ?? err)
+      return { ok: false, error: err.code === 'unsupported_type' ? 'Sube una imagen JPG, PNG o WEBP.' : MESSAGES[err.code] }
+    }
+    logApiError('admin_upload_winner', err)
+    return { ok: false, error: MESSAGES.internal }
+  }
+}
