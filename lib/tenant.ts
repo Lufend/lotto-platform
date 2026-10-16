@@ -50,7 +50,8 @@ export function normalizeDomainInput(input: string): string | null {
   if (/[^\x00-\x7f]/.test(input)) return null
   let h = input.trim().toLowerCase()
   h = h.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
-  h = h.replace(/[/?#].*$/, '')
+  // `[\s\S]` y no `.`: en SQL (ARE) `.` también cruza saltos de línea.
+  h = h.replace(/[/?#][\s\S]*$/, '')
   h = normalizeHost(h)
   return h.length <= 253 && DOMAIN_LABELS.test(h) ? h : null
 }

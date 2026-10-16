@@ -8,7 +8,8 @@ import { lockResource, unlockResource } from './phone-lock'
 // exclusivo, registra el ganador con la RPC del panel (como el admin e2e) e inserta giros propios.
 // El ganador de D001 se serializa con admin-roulette.spec (candado 'D001-winner') y la sección
 // Opciones con admin-settings.spec (candado 'demo-options'). afterAll restaura exactamente el
-// ganador de D001 y borra solo lo de esta corrida; `roulette_public` se restaura por el panel (con SQL de respaldo).
+// ganador de D001 y borra solo lo de esta corrida (giros y auditoría por id); `roulette_public` se toma
+// tras el candado y se restaura solo esa clave: por el panel y, si quedó distinta, con SQL (jsonb_set / quitar clave).
 const PHONE = '8990004242'
 const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
 const SHOTS = process.env.SHOTS === '1'
@@ -19,23 +20,17 @@ let tenantId = ''
 let adminUserId = ''
 let raffle: { id: string; title: string; start_from: number; total_tickets: number; digits: number }
 let saved: { winner_ticket: string | null; winner_name: string | null; winner_image: string | null } | null = null
-let originalSettings: Record<string, unknown> | null = null
 let paidNumber = 0
 let masked = ''
 const drawIds: string[] = []
-const startedAt = new Date()
+const auditIds: string[] = []
 let locked = false
 
 const pad = (n: number) => String(n).padStart(raffle.digits, '0')
 
 async function cleanup() {
   if (drawIds.length) await sql`delete from roulette_draws where tenant_id = ${tenantId} and id = any(${drawIds})`
-  if (adminUserId && raffle) {
-    await sql`
-      delete from audit_log
-      where tenant_id = ${tenantId} and entity = 'raffle' and entity_id = ${raffle.id} and user_id = ${adminUserId}
-        and created_at >= ${startedAt} and action in ('set_winner', 'clear_winner')`
-  }
+  if (auditIds.length) await sql`delete from audit_log where tenant_id = ${tenantId} and id = any(${auditIds})`
   const contacts = await sql`select id from contacts where tenant_id = ${tenantId} and phone = ${PHONE}`
   const ids = contacts.map((c) => c.id as string)
   if (ids.length) {
@@ -46,12 +41,22 @@ async function cleanup() {
   }
 }
 
-/** Ejecuta la RPC del panel como el admin e2e (rol authenticated + claims), con commit. */
+/**
+ * Ejecuta la RPC del panel como el admin e2e (rol authenticated + claims), con commit. Anota los ids de
+ * auditoría que esa misma transacción escribió (mismo `now()` de la transacción) para borrarlos por id.
+ */
 async function asAdmin<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
   return (await sql.begin(async (tx) => {
     await tx.unsafe('set local role authenticated')
     await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: adminUserId, role: 'authenticated' })}, true)`
-    return fn(tx)
+    const out = await fn(tx)
+    await tx.unsafe('reset role')
+    const rows = await tx`
+      select id from audit_log
+      where tenant_id = ${tenantId} and entity = 'raffle' and entity_id = ${raffle.id} and user_id = ${adminUserId}
+        and action in ('set_winner', 'clear_winner') and created_at = now()`
+    auditIds.push(...rows.map((r) => r.id as string))
+    return out
   })) as T
 }
 
@@ -66,9 +71,8 @@ test.beforeAll(async () => {
   test.setTimeout(240_000)
   await lockResource('D001-winner', 200_000)
   locked = true
-  const [t] = await sql`select id, settings from tenants where slug = 'demo'`
+  const [t] = await sql`select id from tenants where slug = 'demo'`
   tenantId = t.id
-  originalSettings = (t.settings ?? null) as Record<string, unknown> | null
   const [r] = await sql`
     select id, title, start_from, total_tickets, digits, is_sign, winner_ticket, winner_name, winner_image
     from raffles where tenant_id = ${tenantId} and code = 'D001'`
@@ -182,7 +186,10 @@ test.describe('ruleta pública', () => {
     test.setTimeout(240_000)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await lockResource('demo-options', 200_000)
-    const original = originalSettings?.roulette_public === true
+    // Instantánea tras el candado y solo de la clave que esta prueba cambia (null = la clave no existía).
+    const [snap] = await sql`select settings ? 'roulette_public' as has, settings->'roulette_public' as v from tenants where id = ${tenantId}`
+    const originalKey: { has: boolean; v: unknown } = { has: snap.has === true, v: snap.v }
+    const original = originalKey.v === true
     try {
       await setRoulettePublic(page, false)
       await expectNotFound(page)
@@ -217,16 +224,26 @@ test.describe('ruleta pública', () => {
       await expect(page.getByRole('region', { name: 'Giros anteriores' }).getByText(pad(paidNumber), { exact: true })).toBeVisible()
     } finally {
       try {
-        await setRoulettePublic(page, original)
-      } catch (err) {
-        console.warn('[public-winners] restauración por panel falló; se usa SQL', (err as Error).message)
+        try {
+          await setRoulettePublic(page, original)
+        } catch (err) {
+          console.warn('[public-winners] restauración por panel falló; se usa SQL', (err as Error).message)
+        }
+        // Solo la clave `roulette_public`: si quedó distinta de la instantánea, se fija (o se quita si no existía).
+        const [cur] = await sql`select settings ? 'roulette_public' as has, settings->'roulette_public' as v from tenants where id = ${tenantId}`
+        const same = cur.has === originalKey.has && JSON.stringify(cur.v) === JSON.stringify(originalKey.v)
+        if (!same) {
+          if (originalKey.has) {
+            await sql`
+              update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{roulette_public}', ${sql.json(originalKey.v as never)})
+              where id = ${tenantId}`
+          } else {
+            await sql`update tenants set settings = settings - 'roulette_public' where id = ${tenantId}`
+          }
+        }
+      } finally {
+        unlockResource('demo-options')
       }
-      // Exacto: si el guardado del panel dejó el objeto distinto (p. ej. claves que no existían), se vuelve al original.
-      const [now] = await sql`select settings from tenants where id = ${tenantId}`
-      if (JSON.stringify(now.settings ?? null) !== JSON.stringify(originalSettings)) {
-        await sql`update tenants set settings = ${originalSettings === null ? null : sql.json(originalSettings as never)} where id = ${tenantId}`
-      }
-      unlockResource('demo-options')
     }
     if (!original) await expectNotFound(page)
   })

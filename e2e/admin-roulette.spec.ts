@@ -5,7 +5,7 @@ import { lockResource, unlockResource } from './phone-lock'
 
 // Ruleta y ganadores en la rifa demo D001. Crea un boleto pagado con un teléfono exclusivo de esta spec;
 // la limpieza borra solo lo de ese teléfono, los giros y el audit_log que el admin e2e dejó en D001
-// durante esta corrida, y restaura exactamente el ganador que D001 tenía antes. El ganador de D001 se
+// durante esta corrida (desde el `now()` de la BD tomado tras el candado: no se usa el reloj del runner), y restaura exactamente el ganador que D001 tenía antes. El ganador de D001 se
 // serializa con public-winners.spec (candado 'D001-winner').
 const PHONE = '8990004141'
 const sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1 })
@@ -18,14 +18,15 @@ let saved: { winner_ticket: string | null; winner_name: string | null; winner_im
 let paidNumber = 0
 let freeNumber = 0
 let masked = ''
-const startedAt = new Date()
+/** `now()` de la BD al tomar el candado (null = aún no; la limpieza por tiempo se omite). */
+let startedAt: Date | null = null
 
 const pad = (n: number) => String(n).padStart(raffle.digits, '0')
 /** El teléfono con cualquier formato (norte o centro). */
 const phoneRe = () => new RegExp(PHONE.split('').join('\\D*'))
 
 async function cleanup() {
-  if (adminUserId) {
+  if (adminUserId && startedAt) {
     await sql`
       delete from roulette_draws
       where tenant_id = ${tenantId} and raffle_id = ${raffle.id} and created_by = ${adminUserId} and created_at >= ${startedAt}`
@@ -50,6 +51,8 @@ test.beforeAll(async () => {
   test.setTimeout(240_000)
   await lockResource('D001-winner', 200_000)
   locked = true
+  const [clock] = await sql`select now() as now`
+  startedAt = clock.now as Date
   const [t] = await sql`select id from tenants where slug = 'demo'`
   tenantId = t.id
   const [r] = await sql`

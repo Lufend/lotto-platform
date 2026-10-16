@@ -17,12 +17,12 @@ test.describe.configure({ mode: 'serial' })
 test.use({ storageState: storageStatePath('admin') })
 
 let tenantId = ''
-let original: { brand_color: string | null; invert_color: boolean; settings: unknown }
+let original: { brand_color: string | null; invert_color: boolean }
 
 test.beforeAll(async () => {
-  const [t] = await sql`select id, brand_color, invert_color, settings from tenants where slug = 'demo'`
+  const [t] = await sql`select id, brand_color, invert_color from tenants where slug = 'demo'`
   tenantId = t.id
-  original = { brand_color: t.brand_color, invert_color: t.invert_color, settings: t.settings }
+  original = { brand_color: t.brand_color, invert_color: t.invert_color }
 })
 test.afterAll(async () => {
   await sql.end()
@@ -136,6 +136,9 @@ test('opciones: desactivar la insignia de verificado la quita del sitio; se rest
   // public-winners.spec guarda la misma sección (Ruleta pública): el guardado reemplaza el objeto completo.
   test.setTimeout(240_000)
   await lockResource('demo-options', 200_000)
+  // Instantánea tras el candado y solo de la clave que esta prueba cambia (sin clave = se muestra la insignia).
+  const [snap] = await sql`select settings ? 'show_verified_badge' as has, settings->'show_verified_badge' as v from tenants where id = ${tenantId}`
+  const originalBadge: { has: boolean; v: unknown } = { has: snap.has === true, v: snap.v }
   let restored = false
   try {
     await page.goto('/')
@@ -170,22 +173,30 @@ test('opciones: desactivar la insignia de verificado la quita del sitio; se rest
     await page.goto('/')
     await expect(page.getByRole('img', { name: 'Cuenta verificada' })).toBeVisible()
   } finally {
-    if (!restored) {
-      await restore(
-        page,
-        '/admin/configuracion',
-        async () => {
-          await page.goto('/admin/configuracion')
-          await page.getByLabel('Mostrar insignia de verificado').setChecked(
-            (original.settings as { show_verified_badge?: boolean } | null)?.show_verified_badge !== false,
-          )
-          await save(page)
-        },
-        async () => {
-          await sql`update tenants set settings = ${sql.json(original.settings as never)} where id = ${tenantId}`
-        },
-      )
+    try {
+      if (!restored) {
+        await restore(
+          page,
+          '/admin/configuracion',
+          async () => {
+            await page.goto('/admin/configuracion')
+            await page.getByLabel('Mostrar insignia de verificado').setChecked(originalBadge.v !== false)
+            await save(page)
+          },
+          async () => {
+            // Solo la clave `show_verified_badge` (nunca el objeto completo).
+            if (originalBadge.has) {
+              await sql`
+                update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{show_verified_badge}', ${sql.json(originalBadge.v as never)})
+                where id = ${tenantId}`
+            } else {
+              await sql`update tenants set settings = settings - 'show_verified_badge' where id = ${tenantId}`
+            }
+          },
+        )
+      }
+    } finally {
+      unlockResource('demo-options')
     }
-    unlockResource('demo-options')
   }
 })

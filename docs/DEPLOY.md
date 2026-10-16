@@ -123,9 +123,12 @@ select id, null, 'superadmin' from auth.users where lower(email) = lower('<corre
   Vercel). No se puede quitar el dominio principal ni el único: primero marca otro como principal.
 - **Usuarios**: invitar administradores (mismo flujo que el alta) y quitar acceso. Los vendedores se
   dan de alta desde el panel del cliente.
-- **Suspender / Activar** (con confirmación): el sitio muestra "Sitio en mantenimiento" y el panel del
-  cliente no puede hacer cambios ("Este sitio está suspendido"); las lecturas siguen. Por la caché de
-  60 s del proxy, el cambio puede tardar hasta 60 s en verse en cada servidor.
+- **Suspender / Activar** (con confirmación): el proxy cierra **todo** el sitio del cliente, panel
+  `/admin` incluido: cualquier ruta muestra "Sitio en mantenimiento" (tampoco se puede leer el panel, y
+  el enlace "Abrir panel" del superadmin lleva a esa página). Además, en SQL las RPC de escritura del
+  panel rechazan cambios ("Este sitio está suspendido"); eso solo se nota mientras el proxy aún tiene
+  en caché el estado anterior. Por la caché de 60 s del proxy, suspender o activar puede tardar hasta
+  60 s en verse en cada servidor.
 - Solo en desarrollo, `POST /__dev/tenant-cache` (hosts locales) vacía esa caché; en producción no
   existe.
 

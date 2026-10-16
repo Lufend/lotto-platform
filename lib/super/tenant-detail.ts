@@ -12,8 +12,12 @@ export const CACHE_NOTE = 'el sitio puede tardar hasta 60 s en reflejarlo'
 
 export type DnsRow = { type: string; name: string; value: string }
 
+/**
+ * `ok: true` con `warning`: la acción se guardó pero un paso externo falló (p. ej. Vercel); la vista lo
+ * muestra como aviso, no como éxito. `domain`: el dominio tal como quedó guardado (normalizado).
+ */
 export type TenantDetailResult =
-  | { ok: true; message?: string; dns?: DnsRow[] }
+  | { ok: true; message?: string; warning?: string; domain?: string; dns?: DnsRow[] }
   | { ok: false; error: string; fieldErrors?: Record<string, string>; dns?: DnsRow[] }
 
 export const memberEmailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email())
@@ -27,6 +31,26 @@ export const DOMAIN_FIELD_ERRORS: Record<string, string> = {
 export const REMOVE_DOMAIN_ERRORS: Record<string, string> = {
   domain: 'No se puede quitar el único dominio del cliente.',
   primary: 'No se puede quitar el dominio principal: primero marca otro como principal.',
+}
+
+/**
+ * Texto tras agregar un dominio (ya guardado en la base) según el resultado de Vercel. Un `error` de Vercel
+ * es un aviso (`warning`), nunca un éxito: el dominio existe en la base pero Vercel no lo sirve todavía.
+ */
+export function addDomainOutcome(
+  domain: string,
+  vercel: { status: 'added' | 'exists' | 'skipped' | 'error'; message?: string },
+): { message: string } | { warning: string } {
+  const cache = `${CACHE_NOTE.charAt(0).toUpperCase()}${CACHE_NOTE.slice(1)}.`
+  if (vercel.status === 'error') {
+    const why = (vercel.message ?? 'sin detalle').trim().replace(/\.+$/, '')
+    return { warning: `Dominio ${domain} agregado, pero Vercel respondió con error: ${why}. Reintenta la verificación.` }
+  }
+  const vercelText =
+    vercel.status === 'skipped'
+      ? 'Vercel no está configurado en este entorno: agrégalo a mano en Vercel → Settings → Domains.'
+      : 'Agregado en Vercel.'
+  return { message: `Dominio ${domain} agregado. ${vercelText} ${cache}` }
 }
 
 /** Dirección del sitio del cliente (http + puerto en `*.localhost`, como `tenantAcceptUrl`). */

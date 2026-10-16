@@ -70,6 +70,10 @@ test('normalizeDomainInput: quita esquema, ruta, puerto, www y punto final; rech
   expect(normalizeDomainInput('rifas.mx.')).toBe('rifas.mx')
   expect(normalizeDomainInput('e2e-abc.localhost')).toBe('e2e-abc.localhost')
   expect(normalizeDomainInput('xn--rifas-ola.mx')).toBe('xn--rifas-ola.mx')
+  // Saltos de línea tras la ruta/consulta se descartan como en SQL (`.` de ARE cruza líneas).
+  expect(normalizeDomainInput('rifas.mx/a\nb')).toBe('rifas.mx')
+  expect(normalizeDomainInput('rifas.mx?x=1\r\ny')).toBe('rifas.mx')
+  expect(normalizeDomainInput('ri\nfas.mx')).toBeNull()
   for (const bad of ['', '   ', 'localhost', 'rifas', 'ri fas.mx', 'user@rifas.mx', '-rifas.mx', 'rifas-.mx', 'rifás.mx',
     'rifas..mx', 'Ka.mx', 'a'.repeat(64) + '.mx', ('a'.repeat(60) + '.').repeat(5) + 'mx']) {
     expect(normalizeDomainInput(bad), bad).toBeNull()

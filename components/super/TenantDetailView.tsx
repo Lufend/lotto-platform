@@ -39,7 +39,8 @@ function useDetailAction() {
         res = { ok: false, error: MESSAGES.internal }
       }
       if (res.ok) {
-        if (res.message) toast.success(res.message)
+        if (res.warning) toast.warning(res.warning)
+        else if (res.message) toast.success(res.message)
       } else if (!res.fieldErrors) {
         toast.error(res.error)
       }
@@ -135,6 +136,8 @@ function DomainsSection({ tenantId, domains }: { tenantId: string; domains: Tena
   const [value, setValue] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [dns, setDns] = useState<{ domain: string; rows: DnsRow[] } | null>(null)
+  /** Aviso persistente si el dominio se guardó pero Vercel falló (hasta el siguiente intento). */
+  const [addWarning, setAddWarning] = useState<string | null>(null)
   const [removing, setRemoving] = useState<TenantDomain | null>(null)
   const add = useDetailAction()
   const row = useDetailAction()
@@ -192,6 +195,12 @@ function DomainsSection({ tenantId, domains }: { tenantId: string; domains: Tena
         ))}
       </ul>
 
+      {addWarning ? (
+        <p role="alert" data-testid="add-domain-warning" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {addWarning}
+        </p>
+      ) : null}
+
       {dns ? (
         <div className="rounded-xl border border-neutral-200 bg-white p-4 text-sm">
           <p className="mb-2 text-neutral-700">
@@ -207,11 +216,14 @@ function DomainsSection({ tenantId, domains }: { tenantId: string; domains: Tena
         onSubmit={(e) => {
           e.preventDefault()
           setFieldError(null)
+          setAddWarning(null)
           add.run(
             () => addDomain(tenantId, value),
             (res) => {
               if (res.ok) {
-                setDns(res.dns?.length ? { domain: value.trim(), rows: res.dns } : null)
+                setAddWarning(res.warning ?? null)
+                // Título con el dominio guardado (normalizado), no con lo capturado.
+                setDns(res.dns?.length ? { domain: res.domain ?? value.trim(), rows: res.dns } : null)
                 setValue('')
               } else if (res.fieldErrors?.domain) {
                 setFieldError(res.fieldErrors.domain)

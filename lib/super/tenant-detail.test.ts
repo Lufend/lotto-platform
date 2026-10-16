@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { CACHE_NOTE, REMOVE_DOMAIN_ERRORS, memberEmailSchema, tenantSiteUrl } from './tenant-detail'
+import { CACHE_NOTE, REMOVE_DOMAIN_ERRORS, addDomainOutcome, memberEmailSchema, tenantSiteUrl } from './tenant-detail'
 import { domainInputSchema } from './tenant-form'
 
 test('domainInputSchema: normaliza como normalizeDomainInput; inválido → error en español', () => {
@@ -24,4 +24,23 @@ test('textos: aviso de caché y errores de super_remove_domain', () => {
   expect(CACHE_NOTE).toBe('el sitio puede tardar hasta 60 s en reflejarlo')
   expect(REMOVE_DOMAIN_ERRORS.primary).toMatch(/principal/)
   expect(REMOVE_DOMAIN_ERRORS.domain).toMatch(/único/)
+})
+
+test('addDomainOutcome: error de Vercel → aviso (no éxito) que dice que el dominio sí quedó agregado', () => {
+  const out = addDomainOutcome('rifas.cliente.mx', { status: 'error', message: 'El dominio ya está en uso en otro proyecto de Vercel.' })
+  expect(out).not.toHaveProperty('message')
+  expect(out).toEqual({
+    warning:
+      'Dominio rifas.cliente.mx agregado, pero Vercel respondió con error: El dominio ya está en uso en otro proyecto de Vercel. Reintenta la verificación.',
+  })
+  expect(addDomainOutcome('a.mx', { status: 'error' })).toHaveProperty('warning')
+})
+
+test('addDomainOutcome: agregado / ya existía / sin Vercel → mensaje de éxito con la nota de caché', () => {
+  for (const status of ['added', 'exists'] as const) {
+    const out = addDomainOutcome('rifas.cliente.mx', { status })
+    expect(out).toEqual({ message: expect.stringContaining('Dominio rifas.cliente.mx agregado. Agregado en Vercel.') })
+    expect((out as { message: string }).message).toContain('60 s')
+  }
+  expect(addDomainOutcome('a.mx', { status: 'skipped' })).toEqual({ message: expect.stringContaining('Vercel no está configurado') })
 })

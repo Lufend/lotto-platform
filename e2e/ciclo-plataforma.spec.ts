@@ -2,7 +2,7 @@ import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
-import { deleteTestTenant, makeTestJpeg, serviceClient, withSql } from './platform-helpers'
+import { deleteTestTenant, makeTestJpeg, runCleanup, serviceClient, withSql } from './platform-helpers'
 import { formatPhone } from '../lib/domain/phone'
 
 // Ciclo de plataforma de punta a punta sobre un cliente nuevo `e2e-<rand>` (host `e2e-<rand>.localhost`):
@@ -57,6 +57,7 @@ test('ciclo de plataforma: alta → invitación → rifa → apartado y pago →
   const superCtx = await browser.newContext({ baseURL: PLATFORM_URL })
   const adminCtx = await browser.newContext({ baseURL: SITE })
   const publicCtx = await browser.newContext({ baseURL: SITE, extraHTTPHeaders: { 'x-forwarded-for': TEST_IP } })
+  let failure: { error: unknown } | null = null
   try {
     // 1) Superadmin: alta del cliente.
     const sp = await superCtx.newPage()
@@ -194,24 +195,40 @@ test('ciclo de plataforma: alta → invitación → rifa → apartado y pago →
       const [k] = await sql`select status from tickets where tenant_id = ${tenantId} and number = ${number}`
       expect(k.status).toBe('paid')
     })
+  } catch (error) {
+    failure = { error }
   } finally {
-    await superCtx.close()
-    await adminCtx.close()
-    await publicCtx.close()
-    if (!tenantId) {
-      tenantId = await withSql(async (sql) => {
-        const [t] = await sql<{ id: string }[]>`select id from tenants where slug = ${SLUG}`
-        return t?.id ?? null
-      })
-    }
-    try {
-      if (tenantId) await deleteTestTenant(tenantId)
-      await withSql((sql) => sql`delete from rate_limits where key like ${`%:${TEST_IP}`}`)
-    } finally {
-      if (invitedUserId) {
-        const { error } = await auth.deleteUser(invitedUserId)
-        if (error) throw new Error(`No se pudo borrar el usuario de prueba: ${error.code}`)
-      }
-    }
+    // Cada paso por separado (un fallo no salta los demás); el error de la prueba tiene prioridad.
+    await runCleanup(
+      'ciclo-plataforma',
+      [
+        ['cerrar contexto superadmin', () => superCtx.close()],
+        ['cerrar contexto admin', () => adminCtx.close()],
+        ['cerrar contexto público', () => publicCtx.close()],
+        [
+          'buscar cliente por slug',
+          async () => {
+            if (tenantId) return
+            tenantId = await withSql(async (sql) => {
+              const [t] = await sql<{ id: string }[]>`select id from tenants where slug = ${SLUG}`
+              return t?.id ?? null
+            })
+          },
+        ],
+        ['borrar cliente de prueba', async () => {
+          if (tenantId) await deleteTestTenant(tenantId)
+        }],
+        ['borrar rate_limits de la IP de prueba', () => withSql((sql) => sql`delete from rate_limits where key like ${`%:${TEST_IP}`}`)],
+        [
+          'borrar usuario de Auth',
+          async () => {
+            if (!invitedUserId) return
+            const { error } = await auth.deleteUser(invitedUserId)
+            if (error) throw Object.assign(new Error('deleteUser'), { code: error.code ?? error.name })
+          },
+        ],
+      ],
+      failure,
+    )
   }
 })

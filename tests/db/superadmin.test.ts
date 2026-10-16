@@ -160,6 +160,7 @@ describe('normalize_domain (SQL) = normalizeDomainInput (TS)', () => {
     'HTTP://Rifas.MX', 'rifas.mx/admin', 'e2e-x.localhost', 'xn--rifas-ola.mx', '', 'localhost', 'ri fas.mx',
     'user@rifas.mx', '-a.mx', 'a-.mx', 'rifás.mx', 'Ka.mx', 'a..mx', 'a'.repeat(64) + '.mx', 'ftp://x.y',
     '\trifas.mx\n', 'www.', 'rifas.mx:', '[::1]', '127.0.0.1',
+    'rifas.mx/a\nb', 'rifas.mx?x=1\r\ny', 'https://rifas.mx/\n', 'rifas.mx#\n\n', 'ri\nfas.mx',
   ]
   test('paridad', async () => {
     for (const s of inputs) {

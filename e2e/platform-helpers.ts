@@ -59,19 +59,44 @@ export async function removeTenantStorage(tenantId: string): Promise<number> {
 }
 
 /**
- * Limpieza total de un cliente de prueba: exige slug `e2e…` (nunca `demo` ni clientes reales), borra sus
+ * Limpieza total de un cliente de prueba: exige slug `e2e-…` (nunca `demo` ni clientes reales), borra sus
  * objetos de Storage, sus contadores de `rate_limits` (las llaves llevan el id) y el cliente por id
  * (cascada: dominios, miembros, rifas, boletos, contactos, comprobantes, giros, auditoría).
  */
 export async function deleteTestTenant(tenantId: string): Promise<void> {
   const [t] = await withSql((sql) => sql<{ slug: string }[]>`select slug from tenants where id = ${tenantId}`)
   if (!t) return
-  if (!t.slug.startsWith('e2e')) throw new Error(`No es un cliente de prueba: ${t.slug}`)
+  if (!t.slug.startsWith('e2e-')) throw new Error(`No es un cliente de prueba: ${t.slug}`)
   await removeTenantStorage(tenantId)
   await withSql(async (sql) => {
     await sql`delete from rate_limits where position(${tenantId} in key) > 0`
     await sql`delete from tenants where id = ${tenantId}`
   })
+}
+
+/**
+ * Ejecuta cada paso de limpieza por separado: un fallo no salta los demás. Los errores de limpieza se
+ * registran sin datos personales (solo el paso y el tipo/código del error). Si la prueba ya había
+ * fallado (`original`), se relanza ese error para no ocultarlo; si no, se lanza uno que nombra los pasos
+ * fallidos (una fuga de datos de prueba no debe pasar en silencio).
+ */
+export async function runCleanup(
+  label: string,
+  steps: [string, () => Promise<unknown>][],
+  original: { error: unknown } | null,
+): Promise<void> {
+  const failed: string[] = []
+  for (const [step, fn] of steps) {
+    try {
+      await fn()
+    } catch (e) {
+      failed.push(step)
+      const err = e as { name?: string; code?: string }
+      console.warn(`[${label}] limpieza falló en "${step}": ${err?.code ?? err?.name ?? 'Error'}`)
+    }
+  }
+  if (original) throw original.error
+  if (failed.length) throw new Error(`[${label}] limpieza incompleta: ${failed.join(', ')}`)
 }
 
 /** JPEG pequeño generado en el navegador (comprobante de prueba). */

@@ -15,6 +15,7 @@ import {
   CACHE_NOTE,
   DOMAIN_FIELD_ERRORS,
   REMOVE_DOMAIN_ERRORS,
+  addDomainOutcome,
   memberEmailSchema,
   type DnsRow,
   type TenantDetailResult,
@@ -100,13 +101,8 @@ export async function addDomain(tenantId: unknown, input: unknown): Promise<Tena
 
   const vercel = await addVercelDomain(domain)
   const dns = vercel.status === 'added' || vercel.status === 'exists' ? dnsRows(domain, vercel) : []
-  const vercelText =
-    vercel.status === 'skipped'
-      ? 'Vercel no está configurado en este entorno: agrégalo a mano en Vercel → Settings → Domains.'
-      : vercel.status === 'error'
-        ? `No se pudo agregar en Vercel. ${vercel.message ?? ''}`.trim()
-        : 'Agregado en Vercel.'
-  return { ok: true, message: `Dominio ${domain} agregado. ${vercelText} ${capitalize(CACHE_NOTE)}.`, dns }
+  // El dominio ya quedó en la base: un error de Vercel se devuelve como aviso (no como éxito).
+  return { ok: true, ...addDomainOutcome(domain, vercel), domain, dns }
 }
 
 /**
