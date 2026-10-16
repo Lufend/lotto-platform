@@ -8,8 +8,8 @@ import type { RaffleInput } from '@/lib/admin/schemas'
 /** Columnas editables de `raffles` (las mismas claves que acepta `admin_upsert_raffle`, sin currency). */
 export const EDITABLE_COLUMNS = [
   'code', 'name', 'title', 'total_tickets', 'digits', 'start_from', 'draw_date', 'date_mode', 'is_active',
-  'is_ready_for_sale', 'opportunity_type', 'opportunity_offsets', 'is_sign', 'is_free', 'free_redirect_whatsapp',
-  'reservation_minutes', 'show_taken', 'max_per_reservation', 'prize_images', 'ticket_prize_image', 'prize_html',
+  'is_ready_for_sale', 'opportunity_type', 'opportunity_offsets', 'is_sign', 'is_free', 'reservation_minutes',
+  'show_taken', 'max_per_reservation', 'prize_images', 'ticket_prize_image', 'prize_html',
   'reserved_ticket_message', 'extra_message', 'reminder_1', 'reminder_2',
 ] as const satisfies readonly (keyof RaffleInput)[]
 

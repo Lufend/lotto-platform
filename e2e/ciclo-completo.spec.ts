@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
 import { config } from 'dotenv'
 import postgres from 'postgres'
-import { storageStatePath } from './admin-helpers'
+import { clearProxyCache, storageStatePath } from './admin-helpers'
 import { formatPhone } from '../lib/domain/phone'
 
 config({ path: '.env.test', quiet: true })
@@ -152,6 +152,7 @@ test('crea la rifa en el panel con 2 paquetes y queda a la venta', async ({ page
   await page.getByLabel('Total del paquete 2').fill('590')
   await page.getByRole('button', { name: 'Crear rifa' }).click()
   await expect(page).toHaveURL(/\/admin\/rifas\/[0-9a-f-]{36}\?creada=1/, { timeout: 20_000 })
+  await clearProxyCache() // rifa recién publicada: sin esperar el refresco del proxy
   raffleId = new URL(page.url()).pathname.split('/').pop()!
   await page.goto('/admin/rifas')
   await expect(page.getByRole('row', { name: new RegExp(CODE) })).toContainText('0 / 100')

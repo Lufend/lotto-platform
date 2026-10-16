@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import postgres from 'postgres'
-import { credentials, storageStatePath } from './admin-helpers'
+import { clearProxyCache, credentials, storageStatePath } from './admin-helpers'
 import { lockResource, unlockResource } from './phone-lock'
 
 // Ganadores y ruleta en el sitio público (rifa demo D001). Crea un boleto pagado con un teléfono
@@ -157,9 +157,10 @@ test('ganador registrado por RPC: inicio (GANADORES) y lista lo muestran enmasca
 test.describe('ruleta pública', () => {
   test.use({ storageState: storageStatePath('admin') })
 
-  /** Con streaming la página no encontrada responde 200 con noindex (soft 404): se verifica el texto. */
+  /** `/ruleta` no pública: el proxy responde 404 real con la página no encontrada del cliente. */
   async function expectNotFound(page: Page) {
-    await page.goto('/ruleta')
+    const res = await page.goto('/ruleta')
+    expect(res?.status()).toBe(404)
     await expect(page.getByText('Página no encontrada')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'RULETA', level: 1 })).toHaveCount(0)
   }
@@ -169,7 +170,10 @@ test.describe('ruleta pública', () => {
     await page.goto('/admin/configuracion')
     const box = page.getByLabel('Ruleta pública')
     await expect(box).toBeVisible()
-    if ((await box.isChecked()) === value) return
+    if ((await box.isChecked()) === value) {
+      await clearProxyCache()
+      return
+    }
     await box.setChecked(value)
     const done = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.request().headers()['next-action'] !== undefined,
@@ -178,6 +182,7 @@ test.describe('ruleta pública', () => {
     await page.getByRole('button', { name: 'Guardar' }).click()
     expect((await done).ok()).toBe(true)
     await expect(page.getByText('Cambios guardados').first()).toBeVisible({ timeout: 20_000 })
+    await clearProxyCache() // el proxy decide el 404 de /ruleta con las opciones en caché
     const [row] = await sql`select settings->'roulette_public' as v from tenants where id = ${tenantId}`
     expect(row.v).toBe(value)
   }

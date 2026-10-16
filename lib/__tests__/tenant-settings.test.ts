@@ -6,7 +6,6 @@ describe('parseSettings', () => {
     expect(parseSettings({})).toMatchObject({
       show_verified_badge: true,
       phone_format: 'north',
-      after_reserve: 'whatsapp',
       unpaid_label: 'NO PAGADO',
       replace_taken_numbers: true,
       roulette_public: false,
@@ -15,7 +14,12 @@ describe('parseSettings', () => {
     })
   })
   test('rechaza valores inválidos', () => {
-    expect(() => parseSettings({ after_reserve: 'email' })).toThrow()
+    expect(() => parseSettings({ phone_format: 'east' })).toThrow()
+  })
+  test('claves retiradas (after_reserve, include_previous_unpaid) se descartan al leer', () => {
+    const s = parseSettings({ after_reserve: 'whatsapp', include_previous_unpaid: true })
+    expect(s).not.toHaveProperty('after_reserve')
+    expect(s).not.toHaveProperty('include_previous_unpaid')
   })
   test('reservation_date_timezone inválida → null (no lanza)', () => {
     expect(parseSettings({ reservation_date_timezone: 'Invalid/Zone' }).reservation_date_timezone).toBeNull()

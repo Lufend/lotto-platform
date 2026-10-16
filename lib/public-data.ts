@@ -23,7 +23,6 @@ export type PublicRaffle = {
   opportunity_offsets: number[]
   is_sign: boolean
   is_free: boolean
-  free_redirect_whatsapp: boolean
   show_taken: boolean
   max_per_reservation: number
   prize_images: string[]
@@ -55,7 +54,7 @@ export type TenantConfig = {
 }
 
 const RAFFLE_COLUMNS =
-  'id, tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, date_mode, is_active, opportunity_type, opportunity_offsets, is_sign, is_free, free_redirect_whatsapp, show_taken, max_per_reservation, prize_images, ticket_prize_image, prize_html, winner_name, winner_ticket, winner_image, currency'
+  'id, tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, date_mode, is_active, opportunity_type, opportunity_offsets, is_sign, is_free, show_taken, max_per_reservation, prize_images, ticket_prize_image, prize_html, winner_name, winner_ticket, winner_image, currency'
 
 function fail(what: string, message: string): never {
   throw new Error(`No se pudo cargar ${what}: ${message}`)

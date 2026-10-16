@@ -153,15 +153,15 @@ test('opciones: desactivar la insignia de verificado la quita del sitio; se rest
     await expect(page.getByLabel('Mostrar folio')).toBeVisible()
     await expect(page.getByText('Norte: (899) 757 0034')).toBeVisible()
     await expect(page.getByText('Centro: (55) 12 34 56 78')).toBeVisible()
-    // after_reserve ya no se edita (sin WhatsApp de apartado), pero se conserva al guardar.
+    // after_reserve / include_previous_unpaid se retiraron (0028): ni en el panel ni en lo que se guarda.
     await expect(page.getByText('Después de apartar', { exact: true })).toHaveCount(0)
     await expect(page.locator('input[name="after_reserve"]')).toHaveCount(0)
-    const [before] = await sql`select settings->'after_reserve' as v from tenants where id = ${tenantId}`
     await badge.uncheck()
     await save(page)
-    const [row] = await sql`select settings, settings->'after_reserve' as v from tenants where id = ${tenantId}`
+    const [row] = await sql`select settings from tenants where id = ${tenantId}`
     expect(row.settings.show_verified_badge).toBe(false)
-    expect(row.v).toEqual(before.v ?? 'whatsapp')
+    expect(row.settings).not.toHaveProperty('after_reserve')
+    expect(row.settings).not.toHaveProperty('include_previous_unpaid')
 
     await page.goto('/')
     await expect(page.getByRole('img', { name: 'Cuenta verificada' })).toHaveCount(0)

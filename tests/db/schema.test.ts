@@ -85,3 +85,26 @@ describe('esquema principal', () => {
     }
   })
 })
+
+describe('limpieza tras §13 (0028)', () => {
+  test('columnas y funciones retiradas ya no existen', async () => {
+    const cols = await sql`select table_name, column_name from information_schema.columns
+      where table_schema = 'public' and (column_name = 'free_redirect_whatsapp' or (table_name = 'tenants' and column_name = 'templates'))`
+    expect(cols).toEqual([])
+    const [fn] = await sql`select to_regprocedure('public.panel_valid_templates(jsonb)') as f`
+    expect(fn.f).toBeNull()
+  })
+
+  test('ningún cliente conserva after_reserve / include_previous_unpaid en settings', async () => {
+    const [r] = await sql`select count(*)::int as n from tenants
+      where settings ? 'after_reserve' or settings ? 'include_previous_unpaid'`
+    expect(r.n).toBe(0)
+  })
+
+  test('public_raffles conserva solo lectura para anon/authenticated', async () => {
+    const [r] = await sql`select has_table_privilege('anon', 'public_raffles', 'select') as anon_sel,
+      has_table_privilege('anon', 'public_raffles', 'insert') as anon_ins,
+      has_table_privilege('authenticated', 'public_raffles', 'update') as auth_upd`
+    expect(r).toEqual({ anon_sel: true, anon_ins: false, auth_upd: false })
+  })
+})

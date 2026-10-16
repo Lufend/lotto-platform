@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
+import { clearProxyCache, credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
 import { deleteTestTenant, makeTestJpeg, runCleanup, serviceClient, withSql } from './platform-helpers'
 import { formatPhone } from '../lib/domain/phone'
 
@@ -103,6 +103,7 @@ test('ciclo de plataforma: alta → invitación → rifa → apartado y pago →
     await ap.getByLabel('Total del paquete 1').fill('59')
     await ap.getByRole('button', { name: 'Crear rifa' }).click()
     await expect(ap).toHaveURL(/\/admin\/rifas\/[0-9a-f-]{36}\?creada=1/, SLOW)
+    await clearProxyCache() // rifa recién publicada: sin esperar el refresco del proxy
 
     // 5) Público: maquinita 1 número → APARTAR → sube comprobante en la ventana.
     const pub = await publicCtx.newPage()

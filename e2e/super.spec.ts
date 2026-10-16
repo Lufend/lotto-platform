@@ -52,10 +52,14 @@ test('landing de la plataforma: nombre, oferta y contacto; sin datos de clientes
 })
 
 test('rutas de cliente en la plataforma → 404; /super en un cliente → 404', async ({ page, request }) => {
-  for (const p of ['/admin', '/admin/login', '/D001', '/api/tickets']) {
+  // Rutas con punto que no son archivos de public/ también (antes caían en [slug] con 200).
+  for (const p of ['/admin', '/admin/login', '/D001', '/D001-lista', '/api/tickets', '/x.png', '/apple-touch-icon.png']) {
     const res = await request.get(p, { maxRedirects: 0 })
     expect(res.status(), p).toBe(404)
   }
+  const file = await request.get('/file.svg')
+  expect(file.status()).toBe(200)
+  expect(file.headers()['content-type']).toContain('image/svg+xml')
   const res = await request.get('http://demo.localhost:3000/super/login', { maxRedirects: 0 })
   expect(res.status()).toBe(404)
   await page.goto('/admin')

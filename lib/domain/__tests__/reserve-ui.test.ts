@@ -24,7 +24,7 @@ describe('unpaidFor', () => {
 
 describe('isInternalPath', () => {
   it('acepta solo rutas internas', () => {
-    expect(isInternalPath('/D001-gracias?folio=1')).toBe(true)
+    expect(isInternalPath('/D001-boleto?n=1')).toBe(true)
     expect(isInternalPath('//evil.mx')).toBe(false)
     expect(isInternalPath('/\\evil.mx')).toBe(false)
     expect(isInternalPath('javascript:alert(1)')).toBe(false)

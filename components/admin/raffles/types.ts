@@ -45,7 +45,6 @@ export const FIELD_TAB: Record<RaffleField, Tab> = {
   opportunity_offsets: 'oportunidades',
   is_sign: 'opciones',
   is_free: 'opciones',
-  free_redirect_whatsapp: 'opciones',
   reservation_minutes: 'opciones',
   show_taken: 'opciones',
   max_per_reservation: 'opciones',

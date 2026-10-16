@@ -137,6 +137,7 @@ describe('admin_upsert_raffle', () => {
   test.each([
     ['clave desconocida', { winner_name: 'X' }, 'winner_name'],
     ['tenant_id no permitido', { tenant_id: randomUUID() }, 'tenant_id'],
+    ['free_redirect_whatsapp (columna retirada)', { free_redirect_whatsapp: true }, 'free_redirect_whatsapp'],
     ['código con espacios', { code: 'A B' }, 'code'],
     ['total_tickets texto', { total_tickets: '10' }, 'total_tickets'],
     ['total_tickets 0', { total_tickets: 0 }, 'total_tickets'],
@@ -191,7 +192,7 @@ describe('admin_update_tenant', () => {
         name: 'Rifas A', brand_color: '#A1b2C3', whatsapp_channel_url: 'https://whatsapp.com/channel/x',
         primary_phone: '8991234567', facebook_id: 'rifas.a', instagram_id: null, logo_url: asset(a, 'logo'),
         phone_country_code: '1', invert_color: true, allowed_states: ['TAMAULIPAS', 'NUEVO LEÓN'],
-        faq: [{ q: '¿Cuándo?', a: 'Pronto' }], templates: { reservation: 'Hola {name}' },
+        faq: [{ q: '¿Cuándo?', a: 'Pronto' }],
         settings: { show_folio: true, phone_format: 'center', reservation_date_timezone: 'America/Mexico_City', unpaid_label: 'PENDIENTE' },
       })})`
       await asOwner(tx)
@@ -205,7 +206,7 @@ describe('admin_update_tenant', () => {
     expect(r.t.allowed_states).toEqual(['TAMAULIPAS', 'NUEVO LEÓN'])
     expect(r.t.faq).toEqual([{ q: '¿Cuándo?', a: 'Pronto' }])
     expect(r.t.settings.reservation_date_timezone).toBe('America/Mexico_City')
-    expect(r.t.templates).toEqual({ reservation: 'Hola {name}' })
+    expect(r.t).not.toHaveProperty('templates')
     expect(r.audit.length).toBe(1)
     expect(JSON.stringify(r.audit[0].data)).not.toContain('8991234567')
   })
@@ -224,13 +225,13 @@ describe('admin_update_tenant', () => {
     ['logo_url http', { logo_url: 'http://x.test/l.png' }, 'logo_url'],
     ['phone_country_code letras', { phone_country_code: '+52' }, 'phone_country_code'],
     ['allowed_states con número', { allowed_states: [1] }, 'allowed_states'],
-    ['templates clave desconocida', { templates: { otro: 'x' } }, 'templates'],
-    ['templates no texto', { templates: { reminder: 1 } }, 'templates'],
-    ['templates > 2000', { templates: { reminder: 'x'.repeat(2001) } }, 'templates'],
+    ['templates (columna retirada)', { templates: { reminder: 'x' } }, 'templates'],
     ['settings no objeto', { settings: [] }, 'settings'],
     ['settings clave desconocida', { settings: { foo: true } }, 'settings'],
     ['settings booleano como texto', { settings: { show_folio: 'true' } }, 'settings'],
-    ['settings enum inválido', { settings: { after_reserve: 'email' } }, 'settings'],
+    ['settings enum inválido', { settings: { phone_format: 'east' } }, 'settings'],
+    ['settings after_reserve (retirada)', { settings: { after_reserve: 'whatsapp' } }, 'settings'],
+    ['settings include_previous_unpaid (retirada)', { settings: { include_previous_unpaid: true } }, 'settings'],
     ['settings unpaid_label número', { settings: { unpaid_label: 1 } }, 'settings'],
     ['zona America/Guadalajara (no está en pg_timezone_names)', { settings: { reservation_date_timezone: 'America/Guadalajara' } }, 'settings'],
     ['zona inventada', { settings: { reservation_date_timezone: 'Mars/Phobos' } }, 'settings'],

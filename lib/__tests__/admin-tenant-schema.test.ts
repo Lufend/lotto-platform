@@ -4,7 +4,6 @@ import {
   brandSchema,
   contentSchema,
   issuesByKey,
-  templatesSchema,
   tenantPatchSchema,
   type ContentInput,
 } from '@/lib/admin/schemas'
@@ -47,7 +46,10 @@ describe('tenantSettingsWriteSchema (estricto)', () => {
     delete missing.show_folio
     expect(tenantSettingsWriteSchema.safeParse(missing).success).toBe(false)
     expect(tenantSettingsWriteSchema.safeParse(settings({ extra: true })).success).toBe(false)
-    expect(tenantSettingsWriteSchema.safeParse(settings({ after_reserve: 'email' })).success).toBe(false)
+    expect(tenantSettingsWriteSchema.safeParse(settings({ phone_format: 'east' })).success).toBe(false)
+    // Claves retiradas tras §13: ya no se aceptan al guardar.
+    expect(tenantSettingsWriteSchema.safeParse(settings({ after_reserve: 'whatsapp' })).success).toBe(false)
+    expect(tenantSettingsWriteSchema.safeParse(settings({ include_previous_unpaid: true })).success).toBe(false)
     expect(tenantSettingsWriteSchema.safeParse(settings({ unpaid_label: 'x'.repeat(61) })).success).toBe(false)
   })
 
@@ -151,16 +153,11 @@ describe('contenido', () => {
   })
 })
 
-describe('plantillas y parche', () => {
-  test('plantillas ≤ 2000 y sin claves extra', () => {
-    expect(templatesSchema.safeParse({ reservation: 'Hola', reminder: 'x' }).success).toBe(true)
-    expect(templatesSchema.safeParse({ reservation: 'x'.repeat(2001) }).success).toBe(false)
-    expect(templatesSchema.safeParse({ welcome: 'x' }).success).toBe(false)
-  })
-
+describe('parche', () => {
   test('tenantPatchSchema rechaza claves desconocidas y acepta secciones parciales', () => {
     expect(tenantPatchSchema.safeParse({ brand_color: '#1D4ED8' }).success).toBe(true)
     expect(tenantPatchSchema.safeParse({ status: 'active' }).success).toBe(false)
     expect(tenantPatchSchema.safeParse({ settings: { show_folio: true } }).success).toBe(false)
+    expect(tenantPatchSchema.safeParse({ templates: { reminder: 'x' } }).success).toBe(false)
   })
 })

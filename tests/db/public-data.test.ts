@@ -67,7 +67,7 @@ describe('public-data', () => {
   test('getTenantConfig', async () => {
     const c = await getTenantConfig(t.tenantId)
     expect(c.settings.unpaid_label).toBe('NO PAGADO')
-    expect(c.settings.after_reserve).toBe('whatsapp')
+    expect(c.settings).not.toHaveProperty('after_reserve')
     expect(c).not.toHaveProperty('templates')
   })
 

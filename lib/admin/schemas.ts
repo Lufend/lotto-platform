@@ -70,7 +70,6 @@ export const raffleSchema = z
     opportunity_offsets: z.array(int(1, 100_000_000, 'Oportunidad')).max(20, 'Máximo 20 oportunidades.'),
     is_sign: z.boolean(),
     is_free: z.boolean(),
-    free_redirect_whatsapp: z.boolean(),
     reservation_minutes: int(1, 525_600, 'Minutos para pagar').nullable(),
     show_taken: z.boolean(),
     max_per_reservation: int(1, 100_000, 'Máximo por apartado'),
@@ -141,7 +140,6 @@ export function emptyRaffle(): RaffleInput {
     opportunity_offsets: [],
     is_sign: false,
     is_free: false,
-    free_redirect_whatsapp: false,
     reservation_minutes: null,
     show_taken: true,
     max_per_reservation: 500,
@@ -154,8 +152,8 @@ export function emptyRaffle(): RaffleInput {
 }
 
 // Cliente (tenants) ---------------------------------------------------------------------------------
-// Espejo de `admin_update_tenant` (0017). Cada sección del panel guarda solo sus claves; `faq`,
-// `templates` y `settings` se envían completos (la RPC reemplaza el objeto entero).
+// Espejo de `admin_update_tenant` (0017, 0028). Cada sección del panel guarda solo sus claves; `faq` y
+// `settings` se envían completos (la RPC reemplaza el objeto entero).
 
 /** Color hex `#RRGGBB` (misma regla que la RPC). */
 export const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/
@@ -226,23 +224,11 @@ export const contentSchema = z.strictObject({
 })
 export type ContentInput = z.input<typeof contentSchema>
 
-export const TEMPLATE_MAX = 2000
-const templateText = z.string().max(TEMPLATE_MAX, `Máximo ${TEMPLATE_MAX.toLocaleString('es-MX')} caracteres.`)
-
-/** Plantillas completas (incluye `reminder` aunque el panel aún no la edite, para no borrarla). */
-export const templatesSchema = z.strictObject({
-  reservation: templateText.optional(),
-  payment_confirmed: templateText.optional(),
-  reminder: templateText.optional(),
-})
-export type TemplatesInput = z.infer<typeof templatesSchema>
-
 /** Parche aceptado por `admin_update_tenant` (todas las claves opcionales, sin extras). */
 export const tenantPatchSchema = z.strictObject({
   ...brandSchema.partial().shape,
   ...contentSchema.partial().shape,
   settings: tenantSettingsWriteSchema.optional(),
-  templates: templatesSchema.optional(),
 })
 export type TenantPatch = z.output<typeof tenantPatchSchema>
 
@@ -269,5 +255,4 @@ export const TENANT_RPC_FIELD_MESSAGES: Partial<Record<string, string>> = {
   faq: 'Revisa las preguntas frecuentes.',
   allowed_states: 'Revisa los estados permitidos.',
   settings: 'Revisa las opciones (alguna no es válida).',
-  templates: 'Revisa las plantillas (máximo 2,000 caracteres).',
 }

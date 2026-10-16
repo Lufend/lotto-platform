@@ -103,25 +103,16 @@ describe('API de apartado', () => {
     expect(result.folio).toBeNull()
   })
 
-  test.each(['thank_you', 'ticket', 'whatsapp'])("after_reserve '%s' se ignora → siempre pagar", async (mode) => {
+  test('rifa de pago → siempre pagar', async () => {
     const r = await tenant()
-    await sql`update tenants set settings = settings || ${sql.json({ after_reserve: mode })} where id = ${r.tenantId}`
     const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [7, 3] })))
     expect(res.status).toBe(200)
     expect((await res.json()).next).toEqual({ kind: 'pay' })
   })
 
-  test('rifa gratis sin free_redirect_whatsapp → redirect a boleto', async () => {
+  test('rifa gratis → redirect a boleto con el primer número', async () => {
     const r = await tenant()
-    await sql`update raffles set is_free = true, free_redirect_whatsapp = false where id = ${r.raffleId}`
-    const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [12] })))
-    expect(res.status).toBe(200)
-    expect((await res.json()).next).toEqual({ kind: 'redirect', url: '/T001-boleto?n=12' })
-  })
-
-  test('rifa gratis (con o sin free_redirect_whatsapp) → redirect a boleto con el primer número', async () => {
-    const r = await tenant()
-    await sql`update raffles set is_free = true, free_redirect_whatsapp = true where id = ${r.raffleId}`
+    await sql`update raffles set is_free = true where id = ${r.raffleId}`
     const res = await handleReserve(req(r.tenantId, body({ raffleId: r.raffleId, numbers: [9, 4] })))
     expect(res.status).toBe(200)
     expect((await res.json()).next).toEqual({ kind: 'redirect', url: '/T001-boleto?n=4' })

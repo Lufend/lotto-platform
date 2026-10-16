@@ -47,3 +47,14 @@ export async function loginAs(page: Page, role: E2ERole, next?: string) {
   await submitLogin(page, email, password)
   if (role !== 'outsider') await expect(page).not.toHaveURL(/\/admin\/login/)
 }
+
+/**
+ * Vacía las cachés del proxy (cliente por host; rifas publicadas y opciones del sitio por cliente, 60 s) con
+ * la ruta solo de desarrollo `POST /__dev/tenant-cache`. Úsala tras publicar una rifa o cambiar
+ * `roulette_public` por SQL o el panel: el proxy refresca antes de responder 404, pero a lo más una vez cada 5 s
+ * por cliente, y otra spec en paralelo pudo gastar ese refresco. Con `next start` (E2E_PROD) no hay ruta: no hace nada.
+ */
+export async function clearProxyCache(): Promise<void> {
+  const res = await fetch('http://localhost:3000/__dev/tenant-cache', { method: 'POST' })
+  if (res.status !== 204 && !process.env.E2E_PROD) throw new Error(`No se pudo vaciar la caché del proxy (${res.status})`)
+}

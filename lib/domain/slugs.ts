@@ -1,11 +1,12 @@
-export type RafflePage = 'lista' | 'verificador' | 'boleto' | 'gracias'
+export type RafflePage = 'lista' | 'verificador' | 'boleto'
 export type SlugCandidate = {
   code: string
   page: RafflePage
   source: 't' | 'f' | 'n' | 'v' | null
 }
 
-const PAGES: readonly string[] = ['lista', 'verificador', 'boleto', 'gracias']
+/** Páginas de rifa `/{CODE}-{página}` (`app/(public)/[slug]/page.tsx`); el proxy responde 404 a cualquier otra. */
+export const RAFFLE_PAGES: readonly string[] = ['lista', 'verificador', 'boleto']
 const SOURCES: readonly string[] = ['s', 't', 'f', 'n', 'v']
 
 export function slugCandidates(segment: string): SlugCandidate[] {
@@ -13,7 +14,7 @@ export function slugCandidates(segment: string): SlugCandidate[] {
   if (i <= 0) return []
   const code = segment.slice(0, i)
   const page = segment.slice(i + 1).toLowerCase()
-  if (!PAGES.includes(page)) return []
+  if (!RAFFLE_PAGES.includes(page)) return []
   const out: SlugCandidate[] = [{ code, page: page as RafflePage, source: null }]
   if (page === 'lista' && code.length >= 3) {
     const letter = code[1].toLowerCase()

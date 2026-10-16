@@ -6,13 +6,16 @@ import { ticketNumberParam, verifierPrefill } from '@/lib/domain/url-params'
 import { RaffleList } from '@/components/public/raffle/RaffleList'
 import { Verifier } from '@/components/public/raffle/Verifier'
 import { TicketView } from '@/components/public/raffle/TicketView'
-import { ThankYou } from '@/components/public/ThankYou'
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v
 }
 
-/** Despacha `/{CODE}-{lista|verificador|boleto|gracias}`; el alias de origen solo si el cliente lo habilita. */
+/**
+ * Despacha `/{CODE}-{lista|verificador|boleto}`; el alias de origen solo si el cliente lo habilita.
+ * El proxy ya responde 404 real a códigos o páginas inexistentes; el `notFound()` de aquí cubre la
+ * ventana de su caché (p. ej. una rifa recién despublicada).
+ */
 export default async function RafflePage({ params, searchParams }: PageProps<'/[slug]'>) {
   const { slug } = await params
   const query = await searchParams
@@ -38,8 +41,6 @@ export default async function RafflePage({ params, searchParams }: PageProps<'/[
         return <Verifier raffle={raffle} initialQuery={verifierPrefill(first(query.q))} />
       case 'boleto':
         return <TicketView raffle={raffle} number={ticketNumberParam(first(query.n))} />
-      case 'gracias':
-        return <ThankYou code={raffle.code} folio={first(query.folio)} />
     }
   }
   notFound()

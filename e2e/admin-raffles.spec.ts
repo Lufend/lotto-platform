@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test, expect } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
 import postgres from 'postgres'
-import { storageStatePath } from './admin-helpers'
+import { clearProxyCache, storageStatePath } from './admin-helpers'
 
 // Rifa y teléfono exclusivos de esta spec: la limpieza borra solo la rifa E2E01 (por id), lo de este
 // teléfono en el cliente demo y las imágenes que la prueba subió.
@@ -95,6 +95,7 @@ test('crea la rifa E2E01 con 2 paquetes y una imagen; aparece en la lista y en e
 
   await page.getByRole('button', { name: 'Crear rifa' }).click()
   await expect(page).toHaveURL(/\/admin\/rifas\/[0-9a-f-]{36}\?creada=1/, { timeout: 20_000 })
+  await clearProxyCache() // rifa recién publicada: sin esperar el refresco del proxy
   raffleId = new URL(page.url()).pathname.split('/').pop()!
   await expect(page.getByText('Rifa creada.')).toBeVisible()
 

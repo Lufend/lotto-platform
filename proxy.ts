@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { DEV_RESOLVER_CACHE_PATH, devResolverCacheClearAllowed, hostToLookup, requestHost, TENANT_HEADER } from '@/lib/tenant'
-import { clearTenantResolverCache, resolveTenant } from '@/lib/tenant-resolver'
+import { clearTenantResolverCache, getTenantSite, resolveTenant, SITE_REFRESH_MIN_MS } from '@/lib/tenant-resolver'
+import { needsSiteCheck, PUBLIC_FILES, publicPathExists } from '@/lib/public-routes'
 import { refreshSession } from '@/lib/supabase/proxy'
 import { ADMIN_PATH_HEADER, isAdminPath, isOpenAdminPath, loginUrl } from '@/lib/admin/paths'
 import {
@@ -14,7 +15,9 @@ import {
 
 /**
  * Destino de rewrite para responder 404 con la página `not-found` de la app: no coincide con ninguna
- * ruta (dos segmentos: no la captura `app/(public)/[slug]`).
+ * ruta (dos segmentos: no la captura `app/(public)/[slug]`), así que Next responde con status 404 real
+ * (un `notFound()` dentro de una página ya en streaming respondería 200). `app/not-found.tsx` muestra el
+ * tema del cliente cuando el rewrite lleva `x-tenant-id`.
  */
 const NOT_FOUND_REWRITE = '/no-encontrado/404'
 
@@ -28,6 +31,8 @@ const NOT_FOUND_REWRITE = '/no-encontrado/404'
  *   navegaciones GET al login con `next`. La autorización real (membresía y rol) es `requireMember()`.
  * - Dominio de plataforma (`PLATFORM_DOMAIN`): ver `platformProxy`. En dominios de cliente, las rutas
  *   de la plataforma (`/super/**`, la landing interna) responden 404.
+ * - Sitio público: 404 real a `/{CODE}-{página}` sin rifa publicada o con página desconocida y a `/ruleta`
+ *   si no es pública (`publicRouteMissing`).
  */
 export async function proxy(request: NextRequest) {
   const host = requestHost(request.headers.get('host') ?? request.nextUrl.host, request.headers.get('x-forwarded-host'))
@@ -50,6 +55,7 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
   if (isPlatformOnlyPath(pathname)) return rewriteNotFound(request, tenant.id)
   if (!isAdminPath(pathname)) {
+    if (await publicRouteMissing(pathname, tenant.id)) return rewriteNotFound(request, tenant.id)
     return NextResponse.next({ request: { headers: forwardHeaders(request, tenant.id) } })
   }
 
@@ -70,11 +76,28 @@ export async function proxy(request: NextRequest) {
 }
 
 /**
+ * ¿Responder 404 a esta ruta pública? Usa los códigos de rifas publicadas y los flags del cliente en caché
+ * (60 s). Si con la caché la ruta no existe, se vuelve a consultar antes de responder 404 (una rifa recién
+ * publicada funciona al momento), a lo más una vez cada `SITE_REFRESH_MIN_MS` por cliente. Si la base
+ * falla, la request sigue y decide la página (`notFound()`).
+ */
+async function publicRouteMissing(pathname: string, tenantId: string): Promise<boolean> {
+  if (!needsSiteCheck(pathname)) return false
+  try {
+    if (publicPathExists(pathname, await getTenantSite(tenantId))) return false
+    return !publicPathExists(pathname, await getTenantSite(tenantId, SITE_REFRESH_MIN_MS))
+  } catch (e) {
+    console.error('[proxy] sitio del cliente:', e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
+/**
  * Dominio de plataforma: no hay cliente (nunca `x-tenant-id`).
  * - `/` → landing (rewrite a `PLATFORM_LANDING`).
  * - `/super/**`: refresca la sesión; sin sesión, las navegaciones GET (salvo `/super/login`) van a
  *   `/super/login?next=`. La autorización real es `requireSuperadmin()`.
- * - Archivos de `public/` (ruta con extensión, fuera de `/api` y `/admin`) pasan.
+ * - Archivos de `public/` (`PUBLIC_FILES`) pasan; cualquier otra ruta con punto es 404.
  * - Todo lo demás (panel de cliente, páginas de rifa, APIs públicas, la landing por su ruta interna) → 404.
  */
 async function platformProxy(request: NextRequest) {
@@ -98,13 +121,8 @@ async function platformProxy(request: NextRequest) {
     headers.set(SUPER_PATH_HEADER, pathname + search)
     return session.apply(NextResponse.next({ request: { headers } }))
   }
-  if (isPublicFile(pathname)) return NextResponse.next({ request: { headers: forwardHeaders(request) } })
+  if (PUBLIC_FILES.has(pathname)) return NextResponse.next({ request: { headers: forwardHeaders(request) } })
   return rewriteNotFound(request)
-}
-
-/** Archivo estático de `public/` (último segmento con extensión), fuera de las rutas de API y panel. */
-function isPublicFile(pathname: string): boolean {
-  return /\/[^/]+\.[a-z0-9]+$/i.test(pathname) && !pathname.startsWith('/api/') && !isAdminPath(pathname)
 }
 
 function rewriteNotFound(request: NextRequest, tenantId?: string) {

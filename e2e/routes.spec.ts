@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { config } from 'dotenv'
 import postgres from 'postgres'
+import { clearProxyCache } from './admin-helpers'
 
 config({ path: '.env.test', quiet: true })
 
@@ -26,6 +27,7 @@ test.beforeAll(async () => {
     values (${tenant.id}, 'DFUTOFF', 'Rifa inactiva', 'Rifa inactiva', 100, 3, 1, now() + interval '3650 days', false, true)
     returning id`
   futureClosedId = f.id
+  await clearProxyCache() // DCLOSE recién publicada: sin esperar el refresco del proxy
 })
 
 test.afterAll(async () => {
@@ -34,15 +36,26 @@ test.afterAll(async () => {
   await sql.end()
 })
 
-test('lista de la rifa demo (mayúsculas y minúsculas)', async ({ page }) => {
+test('lista de la rifa demo (mayúsculas y minúsculas): 200', async ({ page }) => {
   for (const path of ['/D001-lista', '/d001-lista']) {
-    await page.goto(path)
+    const res = await page.goto(path)
+    expect(res?.status(), path).toBe(200)
     await expect(page.getByText('Rifa demo').first()).toBeVisible()
   }
 })
 
-// Nota: por el streaming, las páginas not-found responden HTTP 200 con noindex (soft 404, aceptado);
-// por eso se verifica el texto y no el status.
+// Los 404 de páginas de rifa los decide el proxy (códigos publicados en caché) con un rewrite a una ruta
+// sin coincidencia: status 404 real y la página no encontrada con el tema del cliente.
+async function expectRealNotFound(page: import('@playwright/test').Page, path: string) {
+  const res = await page.goto(path)
+  expect(res?.status(), path).toBe(404)
+  await expect(page.getByRole('heading', { name: 'Página no encontrada' })).toBeVisible()
+  // Marco del cliente: encabezado del sitio y su título.
+  await expect(page.locator('header').first()).toBeVisible()
+  const [t] = await sql`select name from tenants where slug = 'demo'`
+  await expect(page).toHaveTitle(t.name)
+}
+
 // Next rechaza el escape malformado con 400 antes de llegar a la página; el try/catch en la página
 // es defensa en profundidad. Lo importante: nunca 500.
 test('slug con escapes malformados: no es 500', async ({ page }) => {
@@ -50,27 +63,23 @@ test('slug con escapes malformados: no es 500', async ({ page }) => {
   expect(res?.status()).toBeLessThan(500)
 })
 
-test('rifa inexistente: 404', async ({ page }) => {
-  // Con streaming (Suspense en el layout) la cabecera ya salió con 200; Next añade noindex.
-  await page.goto('/ZZZ-lista')
-  await expect(page.getByText('Página no encontrada')).toBeVisible()
+test('rifa inexistente: status 404', async ({ page }) => {
+  await expectRealNotFound(page, '/ZZZ-lista')
 })
 
-test('alias de origen desactivado: 404', async ({ page }) => {
-  await page.goto('/Dt001-lista')
-  await expect(page.getByText('Página no encontrada')).toBeVisible()
+test('página de rifa desconocida o retirada (/gracias): status 404', async ({ page }) => {
+  await expectRealNotFound(page, '/D001-otra')
+  await expectRealNotFound(page, '/D001-gracias?folio=DEMO123456')
+})
+
+test('alias de origen desactivado: status 404', async ({ page }) => {
+  await expectRealNotFound(page, '/Dt001-lista')
 })
 
 test('pagos: cuentas con botón copiar', async ({ page }) => {
   await page.goto('/pagos')
   await expect(page.getByText('Tarjeta').first()).toBeVisible()
   await expect(page.getByRole('button', { name: /Copiar/ }).first()).toBeVisible()
-})
-
-test('gracias muestra el folio', async ({ page }) => {
-  await page.goto('/D001-gracias?folio=DEMO123456')
-  await expect(page.getByText('DEMO123456')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'IR A PAGAR' })).toHaveAttribute('href', '/pagos')
 })
 
 test('rifa vencida redirige a /cerrado', async ({ page }) => {
@@ -104,9 +113,9 @@ test('home y encabezado apuntan a la rifa abierta aunque una cerrada ordene prim
   }
 })
 
-test('/apple-touch-icon.png en el host demo: no es 500 (el proxy corre y la página responde 404)', async ({ request }) => {
+test('/apple-touch-icon.png en el host demo: 404 real (no es archivo de public/)', async ({ request }) => {
   const res = await request.get('/apple-touch-icon.png')
-  expect(res.status()).toBeLessThan(500)
+  expect(res.status()).toBe(404)
   // Los archivos de public/ se siguen sirviendo para hosts conocidos.
   const svg = await request.get('/file.svg')
   expect(svg.status()).toBe(200)

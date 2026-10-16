@@ -151,7 +151,7 @@ test.describe('admin', () => {
   })
 
   test('teléfono inválido o inexistente → 404', async ({ page }) => {
-    // Por el streaming, not-found responde 200 con noindex (soft 404, ver routes.spec.ts): se verifica el contenido.
+    // Por el streaming, un notFound() dentro de la página responde 200 con noindex (soft 404): se verifica el contenido.
     for (const p of ['123', '8990000000']) {
       await page.goto(`/admin/participantes/${p}`)
       await expect(page.getByRole('heading', { name: 'Página no encontrada' })).toBeVisible()

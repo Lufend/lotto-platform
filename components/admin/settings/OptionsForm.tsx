@@ -47,10 +47,7 @@ const PHONE_FORMATS = [
 
 const NO_DATE = '__none__'
 
-/**
- * Opciones del sitio. `after_reserve` e `include_previous_unpaid` ya no se editan (solo afectaban los mensajes
- * de WhatsApp, retirados) pero viajan en el objeto completo con su valor guardado para no perderlos.
- */
+/** Opciones del sitio (el objeto `settings` completo: la RPC lo reemplaza entero). */
 export function OptionsForm({ initial }: { initial: TenantSettings }) {
   const [form, setForm] = useState<TenantSettings>(initial)
   const { pending, formError, serverErrors, save, clearServerError } = useSectionSave(saveOptions)

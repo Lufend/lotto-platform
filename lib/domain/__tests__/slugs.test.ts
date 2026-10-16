@@ -13,5 +13,6 @@ test('slugCandidates', () => {
   expect(slugCandidates('s245-LISTA')[0]).toEqual({ code: 's245', page: 'lista', source: null })
   expect(slugCandidates('S245-verificador')).toEqual([{ code: 'S245', page: 'verificador', source: null }])
   expect(slugCandidates('S245-otra')).toEqual([])
+  expect(slugCandidates('S245-gracias')).toEqual([]) // retirada (spec §13)
   expect(slugCandidates('pagos')).toEqual([])
 })

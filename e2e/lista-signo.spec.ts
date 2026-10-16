@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { config } from 'dotenv'
 import postgres from 'postgres'
+import { clearProxyCache } from './admin-helpers'
 
 config({ path: '.env.test', quiet: true })
 
@@ -20,6 +21,7 @@ test.beforeAll(async () => {
     returning id`
   raffleId = r.id
   await sql`insert into raffle_price_packages (tenant_id, raffle_id, qty, total) values (${tenant.id}, ${r.id}, 1, 59)`
+  await clearProxyCache() // rifa recién publicada: sin esperar el refresco del proxy
 })
 
 test.afterAll(async () => {

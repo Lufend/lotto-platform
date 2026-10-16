@@ -3,9 +3,12 @@ import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 
 const resolveTenant = vi.fn()
 const clearTenantResolverCache = vi.fn()
+const getTenantSite = vi.fn()
 vi.mock('@/lib/tenant-resolver', () => ({
   resolveTenant: (...a: unknown[]) => resolveTenant(...a),
   clearTenantResolverCache: () => clearTenantResolverCache(),
+  getTenantSite: (...a: unknown[]) => getTenantSite(...a),
+  SITE_REFRESH_MIN_MS: 5_000,
 }))
 const refreshSession = vi.fn()
 vi.mock('@/lib/supabase/proxy', () => ({ refreshSession: (...a: unknown[]) => refreshSession(...a) }))
@@ -29,7 +32,15 @@ function forwarded(res: Response, name: string) {
   return list.split(',').includes(name) ? res.headers.get(`x-middleware-request-${name}`) : null
 }
 
+const site = (codes: string[], flags: { roulettePublic?: boolean; sourceAliasesEnabled?: boolean } = {}) => ({
+  codes: new Set(codes.map((c) => c.toLowerCase())),
+  roulettePublic: flags.roulettePublic ?? false,
+  sourceAliasesEnabled: flags.sourceAliasesEnabled ?? false,
+})
+
 beforeEach(() => {
+  getTenantSite.mockReset()
+  getTenantSite.mockResolvedValue(site(['D001']))
   clearTenantResolverCache.mockReset()
   resolveTenant.mockReset()
   refreshSession.mockReset()
@@ -192,6 +203,11 @@ describe('dominio de plataforma', () => {
     expect(forwarded(res, 'x-tenant-id')).toBeNull()
   })
 
+  test.each(['/x.png', '/apple-touch-icon.png', '/robots.txt', '/fonts/file.svg'])('%s (con punto, no está en public/) → 404', async (path) => {
+    const res = await proxy(req(`${P}${path}`))
+    expect(new URL(res.headers.get('x-middleware-rewrite')!).pathname).toBe('/no-encontrado/404')
+  })
+
   test('sin sesión: GET /super/clientes?q=a → /super/login con next', async () => {
     const apply = session(null)
     const res = await proxy(req(`${P}/super/clientes?q=a`))
@@ -282,5 +298,68 @@ describe('ruta de desarrollo /__dev/tenant-cache', () => {
     const res = await proxy(new NextRequest('http://demo.localhost:3000/__dev/tenant-cache', { method: 'POST' }))
     expect(res.status).not.toBe(204)
     expect(clearTenantResolverCache).not.toHaveBeenCalled()
+  })
+})
+
+describe('404 reales del sitio público', () => {
+  beforeEach(() => resolveTenant.mockResolvedValue({ id: REAL, status: 'active' }))
+  const D = 'http://demo.localhost:3000'
+  const rewritten = (res: Response) => {
+    const r = res.headers.get('x-middleware-rewrite')
+    return r ? new URL(r).pathname : null
+  }
+
+  test.each(['/D001-lista', '/d001-LISTA', '/D001-verificador', '/D001-boleto'])('%s (rifa publicada) pasa', async (path) => {
+    const res = await proxy(req(D + path))
+    expect(rewritten(res)).toBeNull()
+    expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
+    expect(getTenantSite).toHaveBeenCalledTimes(1)
+    expect(getTenantSite).toHaveBeenCalledWith(REAL)
+  })
+
+  test.each(['/ZZZ-lista', '/D001-gracias', '/D001-otra', '/D001', '/Dt001-lista', '/apple-touch-icon.png', '/%E0%A4%A-lista'])(
+    '%s → 404 con x-tenant-id (tema del cliente) tras refrescar una vez',
+    async (path) => {
+      const res = await proxy(req(D + path))
+      expect(rewritten(res)).toBe('/no-encontrado/404')
+      expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
+      expect(getTenantSite.mock.calls).toEqual([[REAL], [REAL, 5_000]])
+    },
+  )
+
+  test('rifa recién publicada (no está en la caché): el refresco la encuentra → pasa', async () => {
+    getTenantSite.mockResolvedValueOnce(site(['D001'])).mockResolvedValueOnce(site(['D001', 'NUEVA']))
+    const res = await proxy(req(`${D}/NUEVA-lista`))
+    expect(rewritten(res)).toBeNull()
+  })
+
+  test('alias de origen solo si el cliente los habilita', async () => {
+    getTenantSite.mockResolvedValue(site(['D001'], { sourceAliasesEnabled: true }))
+    expect(rewritten(await proxy(req(`${D}/Dt001-lista`)))).toBeNull()
+    expect(rewritten(await proxy(req(`${D}/Dt001-verificador`)))).toBe('/no-encontrado/404')
+  })
+
+  test('/ruleta: 404 si no es pública; pasa si lo es', async () => {
+    expect(rewritten(await proxy(req(`${D}/ruleta`)))).toBe('/no-encontrado/404')
+    getTenantSite.mockResolvedValue(site([], { roulettePublic: true }))
+    expect(rewritten(await proxy(req(`${D}/ruleta?rifa=D001`)))).toBeNull()
+  })
+
+  test.each(['/', '/pagos', '/agotados', '/cerrado', '/aviso-privacidad', '/file.svg', '/api/reserve', '/x/y'])(
+    '%s no consulta las rifas',
+    async (path) => {
+      const res = await proxy(req(D + path))
+      expect(rewritten(res)).toBeNull()
+      expect(getTenantSite).not.toHaveBeenCalled()
+    },
+  )
+
+  test('si la base falla, la request sigue (decide la página)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    getTenantSite.mockRejectedValue(new Error('caída'))
+    const res = await proxy(req(`${D}/ZZZ-lista`))
+    expect(rewritten(res)).toBeNull()
+    expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
+    err.mockRestore()
   })
 })

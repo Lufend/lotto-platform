@@ -27,7 +27,7 @@ export type ReserveBody = z.infer<typeof BodySchema>
 
 /**
  * Siguiente paso tras apartar: `pay` (la ventana muestra cuentas y el cargador de comprobante) o, en rifas
- * gratis, `redirect` al boleto. Ya no hay mensaje de WhatsApp; `settings.after_reserve` se ignora.
+ * gratis, `redirect` al boleto. Ya no hay mensaje de WhatsApp.
  */
 export type ReserveNext = { kind: 'pay' } | { kind: 'redirect'; url: string } | null
 

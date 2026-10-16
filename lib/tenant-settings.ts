@@ -8,7 +8,6 @@ export const tenantSettingsSchema = z.object({
   phone_format: z.enum(['north', 'center']).default('north'),
   show_whatsapp_in_payments: z.boolean().default(true),
   show_folio: z.boolean().default(false),
-  after_reserve: z.enum(['whatsapp', 'thank_you', 'ticket']).default('whatsapp'),
   // Zona inválida guardada → null (no se lanza: son datos de cliente ya almacenados).
   reservation_date_timezone: z
     .string()
@@ -17,7 +16,6 @@ export const tenantSettingsSchema = z.object({
     .catch(null)
     .transform((tz) => (tz && isSupportedTimeZone(tz) ? tz : null)),
   unpaid_label: z.string().default('NO PAGADO'),
-  include_previous_unpaid: z.boolean().default(true),
   proof_upload_enabled: z.boolean().default(true),
   hide_reservation_date_on_ticket: z.boolean().default(false),
   source_aliases_enabled: z.boolean().default(false),
@@ -69,13 +67,11 @@ export const tenantSettingsWriteSchema = z.strictObject({
   phone_format: z.enum(['north', 'center'], { error: 'Formato de teléfono no válido.' }),
   show_whatsapp_in_payments: z.boolean(),
   show_folio: z.boolean(),
-  after_reserve: z.enum(['whatsapp', 'thank_you', 'ticket'], { error: 'Elige qué pasa después de apartar.' }),
   reservation_date_timezone: z
     .string()
     .refine(isWritableTimeZone, 'Zona horaria no válida.')
     .nullable(),
   unpaid_label: z.string().max(60, 'Etiqueta de no pagado: máximo 60 caracteres.'),
-  include_previous_unpaid: z.boolean(),
   proof_upload_enabled: z.boolean(),
   hide_reservation_date_on_ticket: z.boolean(),
   source_aliases_enabled: z.boolean(),
