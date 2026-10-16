@@ -89,11 +89,15 @@ test('páginas simples', async ({ page }) => {
 test('home y encabezado apuntan a la rifa abierta aunque una cerrada ordene primero', async ({ page }) => {
   // DFUTOFF (inactiva, sorteo en 10 años) es la primera de listPublicRaffles. Otras specs pueden
   // crear rifas abiertas temporales (p. ej. DSIGN), así que se verifica que no se elija la cerrada.
+  // Con dos o más rifas abiertas el inicio muestra tarjetas ("VER BOLETOS"); ninguna es de una cerrada.
   await page.goto('/')
-  const cta = page.getByRole('link', { name: 'VER DISPONIBLES' })
-  await expect(cta).toHaveAttribute('href', /^\/[A-Za-z0-9]+-lista$/)
-  await expect(cta).not.toHaveAttribute('href', '/DFUTOFF-lista')
-  await expect(cta).not.toHaveAttribute('href', '/DCLOSE-lista')
+  const ctas = page.getByRole('link', { name: /^(VER DISPONIBLES|VER BOLETOS)$/ })
+  await expect(ctas.first()).toBeVisible()
+  for (const cta of await ctas.all()) {
+    await expect(cta).toHaveAttribute('href', /^\/[A-Za-z0-9]+-lista$/)
+    await expect(cta).not.toHaveAttribute('href', '/DFUTOFF-lista')
+    await expect(cta).not.toHaveAttribute('href', '/DCLOSE-lista')
+  }
   for (const link of await page.getByRole('link', { name: 'SUBE TU PAGO' }).all()) {
     await expect(link).not.toHaveAttribute('href', '/DFUTOFF-verificador')
     await expect(link).not.toHaveAttribute('href', '/DCLOSE-verificador')

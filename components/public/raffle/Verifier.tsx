@@ -38,7 +38,7 @@ export async function Verifier({ raffle, initialQuery = '' }: { raffle: PublicRa
   return (
     <main className="flex flex-1 flex-col gap-4 px-4 pb-6">
       <header className="flex flex-col gap-1 text-center">
-        <h1 className="text-2xl font-bold uppercase text-brand">Verificador de boletos</h1>
+        <h1 className="text-2xl font-bold uppercase text-brand-text">Verificador de boletos</h1>
         <p className="text-sm font-semibold uppercase text-neutral-600">{raffle.title}</p>
       </header>
       <VerifierSearch raffle={ticketRaffle(raffle)} flags={flags} initialQuery={initialQuery.slice(0, 40)} />

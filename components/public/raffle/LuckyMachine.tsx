@@ -135,9 +135,9 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
   }
 
   return (
-    <section aria-label="Maquinita de la suerte" className="flex flex-col gap-3 rounded-xl border-2 border-brand bg-[#1f1f1f] p-4 text-white">
+    <section aria-label="Maquinita de la suerte" className="flex flex-col gap-3 rounded-xl border-2 border-brand bg-white p-4 text-neutral-900">
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-bold uppercase">MAQUINITA DE LA SUERTE</h2>
+        <h2 className="text-base font-bold uppercase text-brand-text">MAQUINITA DE LA SUERTE</h2>
         <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar maquinita" className="px-2 text-lg leading-none">
           ✕
         </button>
@@ -146,13 +146,13 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
         {reels.split('').map((d, i) => (
           <span
             key={i}
-            className="flex h-12 w-9 items-center justify-center rounded-lg bg-white text-2xl font-bold tabular-nums text-neutral-900"
+            className="flex h-12 w-9 items-center justify-center rounded-lg border-2 border-neutral-300 bg-neutral-50 text-2xl font-bold tabular-nums text-neutral-900"
           >
             {d}
           </span>
         ))}
       </div>
-      <p className="text-center text-xs uppercase text-neutral-300">¿Cuántos boletos quieres?</p>
+      <p className="text-center text-xs uppercase text-neutral-600">¿Cuántos boletos quieres?</p>
       <div className="flex flex-wrap justify-center gap-2">
         {PRESETS.map((n) => (
           <button
@@ -161,7 +161,7 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
             aria-pressed={qty === n && custom === ''}
             onClick={() => choose(n)}
             className={`h-10 min-w-10 rounded-xl border-2 px-3 text-sm font-bold ${
-              qty === n && custom === '' ? 'border-brand bg-brand text-brand-contrast' : 'border-white/40 bg-transparent text-white'
+              qty === n && custom === '' ? 'border-brand bg-brand text-brand-contrast' : 'border-neutral-300 bg-white text-neutral-900'
             }`}
           >
             {n}
@@ -181,19 +181,19 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
             const n = Number(v)
             if (n >= 1) setQty(Math.min(100, n))
           }}
-          className="h-10 w-20 rounded-xl border-2 border-white/40 bg-transparent px-2 text-center text-sm text-white placeholder:text-neutral-400"
+          className="h-10 w-20 rounded-xl border-2 border-neutral-300 bg-white px-2 text-center text-sm text-neutral-900 placeholder:text-neutral-500"
         />
       </div>
       <button
         type="button"
         onClick={spin}
         disabled={spinning}
-        className="rounded-xl border-2 border-white bg-white px-4 py-2 text-base font-bold uppercase text-neutral-900 disabled:opacity-60"
+        className="rounded-xl border-2 border-brand bg-brand px-4 py-2 text-base font-bold uppercase text-brand-contrast disabled:opacity-60"
       >
         {spinning ? 'GIRANDO…' : 'GIRAR'}
       </button>
       {error ? (
-        <p role="alert" className="text-center text-sm text-red-300">
+        <p role="alert" className="text-center text-sm text-red-700">
           {error}
         </p>
       ) : null}
@@ -201,7 +201,7 @@ export function LuckyMachine({ raffleId, sign, digits, remaining, selected, show
         <div className="flex flex-col gap-1 text-center text-sm">
           <p className="font-semibold">¡Agregamos {drawn.length === 1 ? 'tu número' : `${drawn.length} números`} a tu selección!</p>
           {showOpportunities && offsets.length > 0 ? (
-            <ul aria-label="Oportunidades de la maquinita" className="flex flex-col gap-0.5 text-xs text-neutral-300">
+            <ul aria-label="Oportunidades de la maquinita" className="flex flex-col gap-0.5 text-xs text-neutral-600">
               {drawn.map((n) => (
                 <li key={n}>
                   {formatNumber(n, digits)} →{' '}

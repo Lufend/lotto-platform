@@ -18,7 +18,7 @@ async function checkTheme(page: import('@playwright/test').Page) {
   expect(brand).toBe('#CB3C35')
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#CB3C35')
   await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX')
-  await expect(page.getByRole('heading', { name: 'Demo' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Demo' })).toBeVisible()
 }
 
 test('host desconocido', async ({ page }) => {

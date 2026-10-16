@@ -27,12 +27,12 @@ export function SelectionBar({ selection, summary, digits, isFree, showOpportuni
       aria-label="Tu selección"
       className="fixed inset-x-0 bottom-[72px] z-[45] flex justify-center px-3"
     >
-      <div className="flex w-full max-w-[496px] flex-col gap-2 rounded-2xl border-2 border-brand bg-[#1f1f1f] p-3 text-white shadow-2xl">
+      <div className="flex w-full max-w-[496px] flex-col gap-2 rounded-2xl border-2 border-brand bg-white p-3 text-neutral-900 shadow-2xl">
         <ul aria-label="Números seleccionados" className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
           {visible.map((n) => {
             const label = formatNumber(n, digits)
             return (
-              <li key={n} className="flex items-center gap-1 rounded-full bg-white py-0.5 pl-2.5 pr-1 text-xs font-bold tabular-nums text-neutral-900">
+              <li key={n} className="flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-100 py-0.5 pl-2.5 pr-1 text-xs font-bold tabular-nums text-neutral-900">
                 {label}
                 <button
                   type="button"
@@ -45,10 +45,10 @@ export function SelectionBar({ selection, summary, digits, isFree, showOpportuni
               </li>
             )
           })}
-          {hidden > 0 ? <li className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold">+{hidden}</li> : null}
+          {hidden > 0 ? <li className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-bold">+{hidden}</li> : null}
         </ul>
         {extras.length > 0 ? (
-          <details className="text-xs text-neutral-300">
+          <details className="text-xs text-neutral-600">
             <summary className="cursor-pointer font-semibold uppercase">Oportunidades</summary>
             <ul className="mt-1 flex max-h-24 flex-col gap-0.5 overflow-y-auto">
               {extras.map((n) => (

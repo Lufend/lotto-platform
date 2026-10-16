@@ -17,7 +17,7 @@ export default async function PagosPage() {
   }
   return (
     <main className="flex flex-1 flex-col gap-5 px-4 pb-6">
-      <h1 className="text-center text-2xl font-bold uppercase text-brand">MÉTODOS DE PAGO</h1>
+      <h1 className="text-center text-2xl font-bold uppercase text-brand-text">MÉTODOS DE PAGO</h1>
       {tenant.payment_warning_text ? (
         <div role="note" className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
           {tenant.payment_warning_text}
@@ -33,7 +33,7 @@ export default async function PagosPage() {
           href={waLink(phone, tenant.phone_country_code)}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-brand bg-white px-4 py-4 text-center text-base font-bold uppercase text-brand shadow-sm"
+          className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-brand bg-white px-4 py-4 text-center text-base font-bold uppercase text-brand-text shadow-sm"
         >
           <WhatsAppIcon className="h-5 w-5 shrink-0" /> ¿DUDAS? ESCRÍBENOS POR WHATSAPP · {formatPhone(phone, s.phone_format)}
         </a>

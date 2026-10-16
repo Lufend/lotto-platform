@@ -31,8 +31,9 @@ function availableNumbers(bits: Uint8Array, total: number, startFrom: number): I
 
 /**
  * Cuadrícula de boletos virtualizada por filas (@tanstack/react-virtual) dentro de un contenedor
- * de ~60vh. Columnas = floor(ancho / (digits*10+20)). Libre blanco, ocupado gris oscuro
- * (deshabilitado), seleccionado color de marca.
+ * de ~60vh. Ocupa todo el ancho de la ventana (sale del contenedor de 520 px: márgenes de 16 px,
+ * máx. 1400 px centrado). Columnas = floor(ancho / (digits*10+20)), sin tope. Libre blanco, ocupado
+ * gris oscuro (deshabilitado), seleccionado color de marca.
  */
 export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected, stale, onRefresh, onToggle }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -64,7 +65,10 @@ export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected
   })
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      data-testid="ticket-grid-wrap"
+      className="relative left-1/2 flex w-[calc(100vw-2rem)] max-w-[1400px] -translate-x-1/2 flex-col gap-2"
+    >
       {stale ? (
         <button
           type="button"
@@ -80,7 +84,7 @@ export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected
         aria-label="Boletos"
         aria-busy={bits ? undefined : true}
         aria-rowcount={rows || undefined}
-        className="relative h-[60vh] overflow-y-auto overscroll-contain rounded-xl border-2 border-neutral-800 bg-neutral-100 p-1"
+        className="relative h-[60vh] overflow-y-auto overscroll-contain rounded-xl border-2 border-neutral-300 bg-neutral-100 p-1"
       >
         {!bits ? (
           <p className="p-4 text-center text-sm text-neutral-600">Cargando boletos…</p>

@@ -42,7 +42,7 @@ export function PayAndUpload({ raffle, pay, phone }: Props) {
         </p>
         <Link
           href={verifier}
-          className="block rounded-xl border-2 border-brand px-4 py-3 text-center text-base font-bold uppercase text-brand"
+          className="block rounded-xl border-2 border-brand px-4 py-3 text-center text-base font-bold uppercase text-brand-text"
         >
           IR AL VERIFICADOR
         </Link>
@@ -52,7 +52,7 @@ export function PayAndUpload({ raffle, pay, phone }: Props) {
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-4">
-      <h3 id={titleId} className="text-center text-base font-bold uppercase text-brand">
+      <h3 id={titleId} className="text-center text-base font-bold uppercase text-brand-text">
         Paga y sube tu comprobante
       </h3>
       {deadline ? (
@@ -69,7 +69,7 @@ export function PayAndUpload({ raffle, pay, phone }: Props) {
       ) : (
         <p className="text-center text-sm">
           Cuando pagues, revisa el estado de tus boletos en el{' '}
-          <Link href={verifier} className="font-bold text-brand underline">
+          <Link href={verifier} className="font-bold text-brand-text underline">
             verificador
           </Link>
           .

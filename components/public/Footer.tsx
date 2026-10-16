@@ -10,16 +10,16 @@ export async function Footer() {
   const raw = tenant.primary_phone ? normalizePhone(tenant.primary_phone) : null
   const phone = raw ? formatPhone(raw, settings.phone_format) : null
   return (
-    <footer className="mt-8 flex flex-col items-center gap-3 bg-[#1f1f1f] px-4 pb-32 pt-8 text-center text-sm text-white">
-      <p className="font-semibold">{tenant.name}</p>
+    <footer className="mt-8 flex flex-col items-center gap-3 border-t-4 border-brand bg-neutral-50 px-4 pb-32 pt-8 text-center text-sm text-neutral-700">
+      <p className="font-semibold text-brand-text">{tenant.name}</p>
       <div className="flex items-center gap-4">
         {tenant.facebook_id ? (
-          <a href={`https://facebook.com/${tenant.facebook_id}`} target="_blank" rel="noopener noreferrer" aria-label="Facebook">
+          <a href={`https://facebook.com/${tenant.facebook_id}`} target="_blank" rel="noopener noreferrer" aria-label="Facebook" className="text-brand-text">
             <FacebookIcon className="h-6 w-6" />
           </a>
         ) : null}
         {tenant.instagram_id ? (
-          <a href={`https://instagram.com/${tenant.instagram_id}`} target="_blank" rel="noopener noreferrer" aria-label="Instagram">
+          <a href={`https://instagram.com/${tenant.instagram_id}`} target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="text-brand-text">
             <InstagramIcon className="h-6 w-6" />
           </a>
         ) : null}

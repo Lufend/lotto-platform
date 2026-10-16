@@ -198,26 +198,26 @@ function HeaderPreview({ name, logoUrl, color, invert }: { name: string; logoUrl
     <figure className="space-y-2">
       <figcaption className="text-xs font-medium text-neutral-500">Vista previa del encabezado</figcaption>
       <div style={vars} data-testid="header-preview" className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
-        <div className="border-b-4 border-brand bg-[#1f1f1f]">
+        <div className="border-b-4 border-brand bg-white">
           <div className="mx-auto flex h-16 w-full max-w-[520px] items-center gap-3 px-4">
-            <span className="flex-1 text-left text-xs font-bold uppercase leading-tight text-white">MÉTODOS DE PAGO</span>
+            <span className="flex-1 text-left text-xs font-bold uppercase leading-tight text-brand-text">MÉTODOS DE PAGO</span>
             <span className="relative shrink-0">
               {logoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element -- imagen del bucket público del cliente
-                <img src={logoUrl} alt="" className="size-12 rounded-full bg-white object-contain" />
+                <img src={logoUrl} alt="" className="size-12 rounded-full bg-white object-contain ring-1 ring-neutral-200" />
               ) : (
                 <span className="flex size-12 items-center justify-center rounded-full bg-brand text-xl font-semibold text-brand-contrast">
                   {name.slice(0, 1).toUpperCase() || '?'}
                 </span>
               )}
             </span>
-            <span className="flex-1 text-right text-xs font-bold uppercase leading-tight text-white">SUBE TU PAGO</span>
+            <span className="flex-1 text-right text-xs font-bold uppercase leading-tight text-brand-text">SUBE TU PAGO</span>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-3 p-4">
           <span className="rounded-xl bg-brand px-4 py-2 text-sm font-bold uppercase text-brand-contrast">APARTAR BOLETOS</span>
-          <span className="rounded-xl border border-brand px-4 py-2 text-sm font-bold uppercase text-brand">VER LISTA</span>
-          <span className="text-lg font-bold uppercase text-brand">{name || 'Tu sitio'}</span>
+          <span className="rounded-xl border border-brand px-4 py-2 text-sm font-bold uppercase text-brand-text">VER LISTA</span>
+          <span className="text-lg font-bold uppercase text-brand-text">{name || 'Tu sitio'}</span>
         </div>
       </div>
     </figure>

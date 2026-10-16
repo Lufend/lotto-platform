@@ -18,6 +18,11 @@ export function drawDateLabel(iso: string | null): string | null {
   return `${get('day')} DE ${get('month')} ${get('year')}`.toUpperCase()
 }
 
+/** Texto de fecha de la rifa: "AL AGOTARSE LOS BOLETOS" o la fecha del sorteo (null si no hay). */
+export function raffleDateText(raffle: Pick<PublicRaffle, 'date_mode' | 'draw_date'>): string | null {
+  return raffle.date_mode === 'SOLD_OUT' ? 'AL AGOTARSE LOS BOLETOS' : drawDateLabel(raffle.draw_date)
+}
+
 /** Cabecera de la lista: título, fecha, premio, precios, descripción, canal y llamado a elegir. */
 export function RaffleInfo({
   raffle,
@@ -28,12 +33,12 @@ export function RaffleInfo({
   packages: PricePackage[]
   whatsappChannelUrl: string | null
 }) {
-  const date = raffle.date_mode === 'SOLD_OUT' ? 'AL AGOTARSE LOS BOLETOS' : drawDateLabel(raffle.draw_date)
+  const date = raffleDateText(raffle)
   const channel = httpsUrlOrNull(whatsappChannelUrl)
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1 text-center">
-        <h1 className="text-3xl font-extrabold uppercase leading-tight text-brand">{raffle.title}</h1>
+        <h1 className="text-3xl font-extrabold uppercase leading-tight text-brand-text">{raffle.title}</h1>
         {date ? <p className="text-base font-bold uppercase text-neutral-900">{date}</p> : null}
       </div>
       <PrizeCarousel images={raffle.prize_images ?? []} title={raffle.title} />
@@ -50,7 +55,7 @@ export function RaffleInfo({
           ÚNETE A NUESTRO CANAL DE WHATSAPP
         </a>
       ) : null}
-      <p className="rounded-xl bg-[#1f1f1f] px-4 py-3 text-center text-base font-bold uppercase text-white">
+      <p className="rounded-xl border-2 border-brand bg-neutral-50 px-4 py-3 text-center text-base font-bold uppercase text-brand-text">
         HAZ CLICK ABAJO EN TU NÚMERO DE LA SUERTE
       </p>
     </section>

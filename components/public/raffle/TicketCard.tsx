@@ -88,7 +88,7 @@ export function TicketCard({ raffle, flags, item, large = false, showLink = fals
           className="aspect-video w-full rounded-xl object-cover"
         />
       ) : null}
-      {large ? <p className="text-center text-lg font-bold uppercase text-brand">{raffle.title}</p> : null}
+      {large ? <p className="text-center text-lg font-bold uppercase text-brand-text">{raffle.title}</p> : null}
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-col">
           <span className="text-xs font-semibold uppercase text-neutral-500">Boleto</span>
@@ -131,7 +131,7 @@ export function TicketCard({ raffle, flags, item, large = false, showLink = fals
       {showLink ? (
         <Link
           href={`/${raffle.code}-boleto?n=${item.number}`}
-          className="self-start rounded-xl border-2 border-brand px-3 py-1.5 text-sm font-bold uppercase text-brand"
+          className="self-start rounded-xl border-2 border-brand px-3 py-1.5 text-sm font-bold uppercase text-brand-text"
         >
           VER BOLETO
         </Link>

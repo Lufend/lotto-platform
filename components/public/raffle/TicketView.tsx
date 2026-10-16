@@ -8,7 +8,7 @@ export async function TicketView({ raffle, number }: { raffle: PublicRaffle; num
     return (
       <main className="flex flex-1 flex-col gap-4 px-4 pb-6">
         <header className="flex flex-col gap-1 text-center">
-          <h1 className="text-2xl font-bold uppercase text-brand">Ingresa un número de boleto</h1>
+          <h1 className="text-2xl font-bold uppercase text-brand-text">Ingresa un número de boleto</h1>
           <p className="text-sm font-semibold uppercase text-neutral-600">{raffle.title}</p>
         </header>
         <form method="get" action={`/${raffle.code}-boleto`} className="flex flex-col gap-2">

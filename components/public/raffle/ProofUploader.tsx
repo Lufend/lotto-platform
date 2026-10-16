@@ -150,7 +150,7 @@ export function ProofUploader({ raffleId, phone, onUploaded }: Props) {
           <label
             htmlFor={inputId}
             aria-hidden
-            className="shrink-0 cursor-pointer rounded-xl border-2 border-brand bg-white px-3 py-2 text-sm font-bold uppercase text-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
+            className="shrink-0 cursor-pointer rounded-xl border-2 border-brand bg-white px-3 py-2 text-sm font-bold uppercase text-brand-text peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
           >
             ELEGIR ARCHIVO
           </label>

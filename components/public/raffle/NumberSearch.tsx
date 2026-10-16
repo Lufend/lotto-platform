@@ -87,7 +87,7 @@ export function NumberSearch({ raffleId, sign, digits, selected, onToggle }: Pro
           <button
             type="submit"
             disabled={busy}
-            className="rounded-xl border-2 border-neutral-900 bg-neutral-900 px-4 py-2 text-sm font-bold uppercase text-white disabled:opacity-60"
+            className="rounded-xl border-2 border-brand bg-brand px-4 py-2 text-sm font-bold uppercase text-brand-contrast disabled:opacity-60"
           >
             Buscar
           </button>

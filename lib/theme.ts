@@ -1,7 +1,10 @@
 /** Color de marca por defecto si el cliente no tiene uno válido. */
 export const DEFAULT_BRAND = '#CB3C35'
 
-export type ThemeVars = Record<'--brand' | '--brand-contrast' | '--brand-soft', string>
+export type ThemeVars = Record<'--brand' | '--brand-contrast' | '--brand-soft' | '--brand-text', string>
+
+/** Texto neutro oscuro para marcas que no contrastan con blanco (Tailwind neutral-900). */
+export const NEUTRAL_TEXT = '#171717'
 
 /** Normaliza `#rgb`/`#rrggbb` a `#RRGGBB`; devuelve null si no es un hex válido. */
 export function normalizeHex(color: string): string | null {
@@ -15,6 +18,7 @@ export function normalizeHex(color: string): string | null {
  * Variables CSS del tema del cliente (spec §6.1).
  * `--brand-contrast`: blanco, u oscuro si `invert` (marcas claras).
  * `--brand-soft`: el color de marca con alfa 0x1A (~10 %).
+ * `--brand-text`: color para textos sobre blanco: la marca si contrasta ≥ 3:1 con blanco; si no, neutro oscuro.
  */
 export function themeVars(brandColor: string, invert: boolean): ThemeVars {
   const brand = normalizeHex(brandColor) ?? DEFAULT_BRAND
@@ -22,6 +26,7 @@ export function themeVars(brandColor: string, invert: boolean): ThemeVars {
     '--brand': brand,
     '--brand-contrast': invert ? '#111111' : '#FFFFFF',
     '--brand-soft': brand + '1A',
+    '--brand-text': brandReadableOnWhite(brand) ? brand : NEUTRAL_TEXT,
   }
 }
 
@@ -47,6 +52,12 @@ export function contrastRatio(a: string, b: string): number | null {
 
 /** Contraste mínimo del color de marca con texto blanco (WCAG AA para texto grande / UI). */
 export const MIN_BRAND_CONTRAST = 3
+
+/** ¿El color de marca se lee como texto sobre blanco (contraste ≥ 3:1)? Color no válido → false. */
+export function brandReadableOnWhite(color: string): boolean {
+  const ratio = contrastRatio(color, '#FFFFFF')
+  return ratio !== null && ratio >= MIN_BRAND_CONTRAST
+}
 
 export const LIGHT_BRAND_WARNING = "El color es muy claro para texto sobre blanco; activa 'Texto oscuro'."
 

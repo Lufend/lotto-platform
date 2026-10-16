@@ -231,7 +231,7 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
           type="button"
           onClick={() => void loadMore()}
           disabled={loadingMore}
-          className="rounded-xl border-2 border-brand px-4 py-3 text-base font-bold uppercase text-brand disabled:opacity-60"
+          className="rounded-xl border-2 border-brand px-4 py-3 text-base font-bold uppercase text-brand-text disabled:opacity-60"
         >
           {loadingMore ? 'CARGANDO…' : 'VER MÁS'}
         </button>

@@ -67,7 +67,7 @@ export function TicketDownload({ raffle, flags, number }: Props) {
             setState({ kind: 'loading' })
             setRetry((r) => r + 1)
           }}
-          className="rounded-xl border-2 border-brand px-4 py-3 text-base font-bold uppercase text-brand"
+          className="rounded-xl border-2 border-brand px-4 py-3 text-base font-bold uppercase text-brand-text"
         >
           REINTENTAR
         </button>

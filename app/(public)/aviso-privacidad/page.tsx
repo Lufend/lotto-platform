@@ -6,7 +6,7 @@ export default async function AvisoPrivacidadPage() {
   const clean = tenant.privacy_notice_html ? sanitizePrivacyHtml(tenant.privacy_notice_html) : ''
   return (
     <main className="flex flex-1 flex-col gap-4 px-4 pb-6">
-      <h1 className="text-center text-2xl font-bold uppercase text-brand">AVISO DE PRIVACIDAD</h1>
+      <h1 className="text-center text-2xl font-bold uppercase text-brand-text">AVISO DE PRIVACIDAD</h1>
       {clean ? (
         <div
           className={PRIVACY_PROSE_CLASS}

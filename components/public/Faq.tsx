@@ -3,7 +3,7 @@ export function Faq({ items }: { items: { q: string; a: string }[] }) {
   if (items.length === 0) return null
   return (
     <section aria-labelledby="faq-title" className="px-4">
-      <h2 id="faq-title" className="mb-3 text-center text-lg font-bold uppercase text-brand">
+      <h2 id="faq-title" className="mb-3 text-center text-lg font-bold uppercase text-brand-text">
         PREGUNTAS FRECUENTES
       </h2>
       <div className="flex flex-col gap-2">

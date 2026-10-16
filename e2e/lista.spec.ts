@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 
 const grid = (page: Page) => page.getByRole('grid', { name: 'Boletos' })
@@ -84,6 +85,33 @@ test.describe('lista D001', () => {
     await expect(cell).toHaveAttribute('aria-disabled', 'true')
     await expect(bar(page)).toHaveCount(0)
   })
+})
+
+test.describe('cuadrícula a todo el ancho', () => {
+  const SHOTS_DIR = path.join(__dirname, '..', '.superpowers', 'sdd', '2026-10-16-plan-4-ruleta-ganadores-superadmin')
+  for (const { width, height, minCols } of [
+    { width: 1280, height: 800, minCols: 10 },
+    { width: 390, height: 844, minCols: 4 },
+  ]) {
+    test(`${width} px: ≥ ${minCols} columnas y ≥ 90 % del ancho`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('/D001-lista')
+      const firstRow = grid(page).getByRole('row').first()
+      await expect(firstRow.getByRole('gridcell').first()).toBeVisible()
+      expect(await firstRow.getByRole('gridcell').count()).toBeGreaterThanOrEqual(minCols)
+      const box = await grid(page).boundingBox()
+      expect(box!.width).toBeGreaterThanOrEqual(width * 0.9)
+      // Sin desplazamiento horizontal de la página; el resto conserva 520 px.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      const heading = await page.getByRole('heading', { level: 1, name: /Rifa demo/i }).boundingBox()
+      expect(heading!.width).toBeLessThanOrEqual(520)
+      if (process.env.SHOTS === '1') {
+        await page.screenshot({ path: path.join(SHOTS_DIR, `task-0-lista-${width}.png`) })
+        await grid(page).scrollIntoViewIfNeeded()
+        await page.screenshot({ path: path.join(SHOTS_DIR, `task-0-cuadricula-${width}.png`) })
+      }
+    })
+  }
 })
 
 test.describe('lista D100K', () => {

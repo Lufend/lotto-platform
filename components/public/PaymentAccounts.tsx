@@ -64,7 +64,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
         type="button"
         onClick={onCopy}
         aria-label={`Copiar ${label}`}
-        className="shrink-0 rounded-xl border border-brand px-3 py-2 text-sm font-bold uppercase text-brand"
+        className="shrink-0 rounded-xl border border-brand px-3 py-2 text-sm font-bold uppercase text-brand-text"
       >
         {copied ? 'Copiado' : 'Copiar'}
       </button>
@@ -87,7 +87,7 @@ export function PaymentAccounts({ accounts }: { accounts: AccountView[] }) {
     <div className="flex flex-col gap-6">
       {groups.map((g) => (
         <section key={g.type} aria-label={g.label} className="flex flex-col gap-3">
-          <h2 className="text-lg font-bold uppercase text-brand">{g.label}</h2>
+          <h2 className="text-lg font-bold uppercase text-brand-text">{g.label}</h2>
           {g.items.map((a) => (
             <div key={a.id} className="flex flex-col gap-3 rounded-xl border border-brand/40 bg-white p-4 shadow-sm">
               {a.bank ? <p className="text-base font-bold text-neutral-900">{a.bank}</p> : null}

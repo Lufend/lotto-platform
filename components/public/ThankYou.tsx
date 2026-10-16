@@ -12,19 +12,19 @@ export function ThankYou({ code, folio }: { code: string; folio?: string }) {
   const clean = cleanFolio(folio)
   return (
     <main className="flex flex-1 flex-col items-center gap-5 px-4 py-8 text-center">
-      <h1 className="text-3xl font-bold uppercase text-brand">¡Gracias!</h1>
+      <h1 className="text-3xl font-bold uppercase text-brand-text">¡Gracias!</h1>
       <p className="text-base text-neutral-700">Tus boletos quedaron apartados. Realiza tu pago para confirmarlos.</p>
       {clean ? (
         <div className="rounded-xl border border-brand bg-brand-soft px-6 py-3">
           <p className="text-xs font-semibold uppercase text-neutral-600">Tu folio</p>
-          <p className="text-2xl font-bold tracking-wider text-brand">{clean}</p>
+          <p className="text-2xl font-bold tracking-wider text-brand-text">{clean}</p>
         </div>
       ) : null}
       <div className="flex w-full flex-col gap-3">
         <Link href="/pagos" className={`${btn} bg-brand text-brand-contrast`}>
           IR A PAGAR
         </Link>
-        <Link href={`/${code}-verificador`} className={`${btn} bg-white text-brand`}>
+        <Link href={`/${code}-verificador`} className={`${btn} bg-white text-brand-text`}>
           SUBIR COMPROBANTE
         </Link>
       </div>

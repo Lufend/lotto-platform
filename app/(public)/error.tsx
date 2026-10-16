@@ -14,7 +14,7 @@ type Props = {
 export default function PublicError({ retry, reset }: Props) {
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-10 text-center">
-      <h1 className="text-2xl font-semibold text-brand">Algo salió mal</h1>
+      <h1 className="text-2xl font-semibold text-brand-text">Algo salió mal</h1>
       <p className="text-sm text-neutral-600">Ocurrió un error al cargar esta página. Intenta de nuevo en un momento.</p>
       <button
         type="button"
@@ -23,7 +23,7 @@ export default function PublicError({ retry, reset }: Props) {
       >
         REINTENTAR
       </button>
-      <Link href="/" className="text-sm font-bold uppercase text-brand underline">
+      <Link href="/" className="text-sm font-bold uppercase text-brand-text underline">
         VOLVER AL INICIO
       </Link>
     </main>
