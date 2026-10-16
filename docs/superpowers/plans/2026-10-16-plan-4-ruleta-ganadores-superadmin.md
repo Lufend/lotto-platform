@@ -47,6 +47,22 @@ tests/db/{roulette,superadmin}.test.ts, e2e/{admin-roulette,public-winners,super
 
 ---
 
+### Task 0: Ajustes de diseño pedidos por el usuario (2026-10-16)
+
+**Decisiones del usuario:** (1) **todo claro**: fondo siempre blanco aunque el dispositivo esté en modo oscuro; encabezado, pie y recuadros que hoy son negros (`#1f1f1f`) pasan a blanco / gris claro, con el color de marca en textos, bordes y botones; (2) botón **"-VER BOLETOS-"** sobre la foto de cada portada (banner), que lleva a `/{code}-lista` de su rifa (si la portada no tiene rifa, a la rifa actual); (3) con **dos o más rifas activas**, el inicio muestra **una tarjeta por rifa** (portada con su botón, título, fecha, "VER BOLETOS" y "SUBE TU PAGO"), lado a lado en escritorio y apiladas en celular; (4) la **cuadrícula de números ocupa todo el ancho de la ventana** en su sección (sale del contenedor de 520 px), con columnas calculadas por el ancho disponible, también en celular.
+
+**Files:** `app/globals.css` (quitar el modo oscuro del sitio público; tokens claros), `components/public/{Header,Footer,TrustBar,CoverCarousel}.tsx`, `app/(public)/page.tsx`, `app/(public)/layout.tsx`, `components/public/raffle/{RaffleInfo,PriceTable,TicketGrid,TicketPicker,SelectionBar}.tsx`, `components/public/PaymentAccounts.tsx` si usa fondos oscuros, e2e afectados (`home`, `lista`, `routes`).
+
+**Interfaces:**
+- Contraste: textos sobre blanco usan `text-brand` solo si el contraste del color de marca contra blanco ≥ 3:1 (`contrastWithWhite` de `lib/theme.ts`); si no, `text-neutral-900` con acento de marca en bordes.
+- Home: `listPublicRaffles` filtradas por `!isRaffleClosed`; 0 rifas → mensaje actual; 1 rifa → diseño actual (portadas + botones); ≥ 2 → grid de tarjetas (`md:grid-cols-2`, ancho de contenedor ampliado a `max-w-5xl` solo en esa sección).
+- `CoverCarousel`: botón superpuesto centrado abajo, estilo píldora blanca con borde/texto de marca, texto exacto `-VER BOLETOS-`, accesible (`<a>`).
+- `TicketGrid`: contenedor de ancho completo (`w-screen` relativo con márgenes de 16 px en móvil, máx. 1400 px centrado en escritorio); columnas = `floor(ancho / (digits*10+20))` sin tope artificial; la altura de la sección sigue en ~60vh con scroll virtual; el resto de la página conserva 520 px.
+- [ ] **Step 1: E2E/unit:** en modo de color oscuro emulado (`colorScheme: 'dark'`) el `body` tiene fondo blanco; el encabezado no es negro; el banner tiene enlace "-VER BOLETOS-" a `-lista`; con una segunda rifa activa (fixture demo-scoped creada y borrada por id) el inicio muestra 2 tarjetas; a 1280 px la cuadrícula tiene ≥ 10 columnas y a 390 px ≥ 4, y su ancho ≥ 90 % de la ventana.
+- [ ] **Step 2–4.** Capturas 390×844 y 1280×800 con `SHOTS=1`. **Step 5: Commit** `feat(public): tema claro, botón en portada, varias rifas y cuadrícula a todo el ancho`
+
+---
+
 ### Task 1: Sorteo y ganadores en la base
 
 **Files:** `supabase/migrations/0022_roulette_winners.sql`, `tests/db/roulette.test.ts`, `tests/db/privileges.test.ts`.
