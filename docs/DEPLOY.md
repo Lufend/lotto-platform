@@ -61,6 +61,32 @@ La migración `0012_jobs.sql` crea los buckets (verifícalos en *Storage*):
 - `proofs` — **privado**, 10 MB, JPG/PNG/WEBP/PDF. Comprobantes de pago; el panel los ve con URLs firmadas de 10 min.
 - `public-assets` — **público**. Logos, portadas e imágenes de premios (`<tenant_id>/<tipo>/<uuid>.<ext>`, ≤ 4 MB).
 
+Desde `0027_integrity.sql` las RPC del panel solo guardan imágenes (logo, portadas, premio, boleto, ganador)
+con URL `…/storage/v1/object/public/public-assets/<tenant_id>/…` del propio cliente; el panel además exige el
+host de `NEXT_PUBLIC_SUPABASE_URL` (debe ser **exactamente** el mismo valor que `SUPABASE_URL`, o las
+subidas no se podrán guardar). Las filas existentes no se modifican.
+
+#### Imágenes huérfanas (limpieza diaria) — **[USUARIO]**
+
+Las imágenes subidas que nunca se guardaron (o que se reemplazaron) quedan en el bucket. `0027` crea
+`orphan_public_images(p_tenant_id, p_limit)` (solo service_role), que **lista** los objetos
+`public-assets/<tenant_id>/…` de un cliente existente, de más de 24 h y sin referencia en ninguna fila
+(logo, portadas, imágenes del premio y del boleto, ganador, HTML del premio y aviso de privacidad). El
+borrado **no puede** hacerse con SQL (borrar filas de `storage.objects` no borra el archivo y Supabase lo
+bloquea con `storage.protect_delete`): lo hace `scripts/purge-orphan-images.ts` con la API de Storage.
+
+```bash
+# Revisar primero (dry run, no borra nada):
+DOTENV_CONFIG_PATH=.env.production.local npx tsx scripts/purge-orphan-images.ts
+# Borrar (opcional: --tenant <uuid> para un solo cliente, --limit <n> por corrida, máximo 10 000):
+DOTENV_CONFIG_PATH=.env.production.local npx tsx scripts/purge-orphan-images.ts --apply
+```
+
+Programación diaria (no se activa sola; decide tú dónde corre): por ejemplo un workflow de GitHub Actions
+con `schedule: - cron: '30 9 * * *'` que ejecute el comando con `--apply` y los secretos `SUPABASE_URL` y
+`SUPABASE_SERVICE_ROLE_KEY` del repositorio. No se usa `pg_cron` porque desde SQL no se puede borrar el
+archivo. Antes de programarlo en un entorno, corre el dry run y revisa la lista.
+
 ### 2.4 Auth (invitaciones del panel)
 
 1. **SMTP propio obligatorio** (*Authentication → Emails → SMTP Settings*). El remitente integrado de
@@ -151,3 +177,4 @@ Sin acceso a `/super` (p. ej. antes de crear el superadmin), el alta manual sigu
 - [ ] Rechazar un comprobante de prueba con motivo y ver el motivo en el verificador.
 - [ ] Exportar CSV de una rifa grande desde *Boletos* (debe terminar en menos de 60 s).
 - [ ] `select jobname, active from cron.job;` muestra `release-expired` activo.
+- [ ] Dry run de `scripts/purge-orphan-images.ts` sin imágenes en uso en la lista (antes de programar la limpieza).

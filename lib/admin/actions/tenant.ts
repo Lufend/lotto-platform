@@ -17,6 +17,7 @@ import { tenantSettingsWriteSchema } from '@/lib/tenant-settings'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
 import { cleanPrivacyHtml } from '@/lib/admin/html-save'
+import { ASSET_URL_MESSAGE, isPublicAssetUrl } from '@/lib/admin/asset-url'
 
 export type TenantSaveResult = { ok: true } | { ok: false; error: string; fieldErrors?: Record<string, string> }
 
@@ -38,6 +39,10 @@ async function saveSection(
   if (!parsed.success) return { ok: false, error: INVALID, fieldErrors: issuesByKey(parsed.error) }
   const patch = tenantPatchSchema.safeParse(toPatch(parsed.data))
   if (!patch.success) return { ok: false, error: INVALID, fieldErrors: issuesByKey(patch.error) }
+  // Logo: solo del bucket de este cliente (zod ya exigió el bucket del proyecto).
+  if (typeof patch.data.logo_url === 'string' && !isPublicAssetUrl(patch.data.logo_url, member.tenantId)) {
+    return { ok: false, error: INVALID, fieldErrors: { logo_url: ASSET_URL_MESSAGE } }
+  }
 
   const supabase = await createServerSupabase()
   const { error } = await supabase.rpc('admin_update_tenant', { p_tenant_id: member.tenantId, p_patch: patch.data })

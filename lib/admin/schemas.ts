@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { MX_STATES } from '@/lib/domain/states'
 import { tenantSettingsWriteSchema } from '@/lib/tenant-settings'
+import { publicAssetUrl } from '@/lib/admin/asset-url'
 
 /**
  * Esquemas del panel (cliente y servidor). Espejo de las reglas de `admin_upsert_raffle`
@@ -22,9 +23,6 @@ const text = (min: number, max: number, label: string) =>
 
 const optionalText = (max: number, label: string) =>
   z.string().max(max, `${label}: máximo ${max.toLocaleString('es-MX')} caracteres.`).nullable()
-
-/** URL https (misma regla que `panel_j_url`). */
-const httpsUrl = z.string().regex(/^https:\/\/\S+$/, 'La imagen debe ser una URL https.').max(1000, 'URL demasiado larga.')
 
 /** Mismo patrón que la RPC: letras, números, guion y guion bajo (1–30). */
 export const RAFFLE_CODE_RE = /^[A-Za-z0-9_-]{1,30}$/
@@ -51,8 +49,9 @@ export const raffleSchema = z
     date_mode: z.enum(['DATE', 'SOLD_OUT']),
     is_active: z.boolean(),
     is_ready_for_sale: z.boolean(),
-    prize_images: z.array(httpsUrl).max(20, 'Máximo 20 imágenes del premio.'),
-    ticket_prize_image: httpsUrl.nullable(),
+    // Solo imágenes del bucket propio (misma ruta que `panel_j_asset_url`, 0027); el tenant lo revisa la acción.
+    prize_images: z.array(publicAssetUrl).max(20, 'Máximo 20 imágenes del premio.'),
+    ticket_prize_image: publicAssetUrl.nullable(),
     prize_html: optionalText(50_000, 'Descripción del premio'),
     packages: z
       .array(packageSchema)
@@ -190,7 +189,7 @@ const socialId = (label: string, stripAt: boolean) =>
 
 export const brandSchema = z.strictObject({
   name: text(1, 100, 'Nombre'),
-  logo_url: z.preprocess(blankToNull, z.string().regex(/^https:\/\/\S+$/, 'El logo debe ser una URL https.').max(1000).nullable()),
+  logo_url: z.preprocess(blankToNull, publicAssetUrl.nullable()),
   brand_color: z
     .string()
     .trim()

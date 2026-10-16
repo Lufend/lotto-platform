@@ -11,6 +11,7 @@ import { raffleSellerIds } from '@/lib/admin/raffles'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
 import { cleanPrizeHtml } from '@/lib/admin/html-save'
+import { ASSET_URL_MESSAGE, isPublicAssetUrl } from '@/lib/admin/asset-url'
 
 export type FieldErrors = Partial<Record<RaffleField, string>>
 
@@ -34,6 +35,11 @@ export async function saveRaffle(input: unknown): Promise<SaveRaffleResult> {
     return { ok: false, error: 'Revisa los campos marcados.', fieldErrors: fieldErrors(parsed.error) }
   }
   const { id, packages, seller_ids, ...r } = parsed.data
+  // Imágenes: solo del bucket de este cliente (zod ya exigió el bucket del proyecto).
+  const foreign: FieldErrors = {}
+  if (r.prize_images.some((u) => !isPublicAssetUrl(u, member.tenantId))) foreign.prize_images = ASSET_URL_MESSAGE
+  if (r.ticket_prize_image && !isPublicAssetUrl(r.ticket_prize_image, member.tenantId)) foreign.ticket_prize_image = ASSET_URL_MESSAGE
+  if (Object.keys(foreign).length) return { ok: false, error: 'Revisa los campos marcados.', fieldErrors: foreign }
   const raffle = {
     ...r,
     code: r.code.trim(),

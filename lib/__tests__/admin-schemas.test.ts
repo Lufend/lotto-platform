@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { emptyRaffle, fieldErrors, raffleSchema, type RaffleInput } from '../admin/schemas'
 
 const base = (patch: Partial<RaffleInput> = {}): RaffleInput => ({
@@ -56,7 +56,15 @@ test('textos obligatorios, oportunidades y números', () => {
   expect(e.max_per_reservation).toMatch(/entero/)
 })
 
-test('imágenes: solo https', () => {
-  expect(errorsOf(base({ prize_images: ['http://x/a.png'] })).prize_images).toMatch(/https/)
-  expect(errorsOf(base({ ticket_prize_image: 'https://x/a.png' })).ticket_prize_image).toBeUndefined()
+test('imágenes: solo URLs del bucket public-assets del proyecto', () => {
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://proj.supabase.co')
+  try {
+    const own = 'https://proj.supabase.co/storage/v1/object/public/public-assets/11111111-2222-4333-8444-555555555555/prize/a.png'
+    expect(errorsOf(base({ prize_images: ['http://x/a.png'] })).prize_images).toMatch(/Sube la imagen/)
+    expect(errorsOf(base({ prize_images: ['https://x/a.png'] })).prize_images).toMatch(/Sube la imagen/)
+    expect(errorsOf(base({ ticket_prize_image: 'https://x/a.png' })).ticket_prize_image).toMatch(/Sube la imagen/)
+    expect(errorsOf(base({ prize_images: [own], ticket_prize_image: own }))).toEqual({})
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

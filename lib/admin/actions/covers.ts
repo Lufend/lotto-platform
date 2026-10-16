@@ -8,6 +8,7 @@ import { MESSAGES, logApiError } from '@/lib/api/errors'
 import { ImageUploadError, removePublicImage, uploadPublicImage } from '@/lib/admin/images'
 import { reorderSchema, type ListActionResult } from '@/lib/admin/config-lists'
 import { runListRpc } from '@/lib/admin/settings-lists'
+import { isPublicAssetUrl } from '@/lib/admin/asset-url'
 
 const COVER_FIELDS = { raffle_id: 'La rifa no es de este sitio.', image_url: 'Imagen no válida.' }
 const optionalUuid = z.preprocess((v) => (v === '' || v === undefined ? null : v), z.uuid().nullable())
@@ -30,6 +31,11 @@ export async function createCover(formData: FormData): Promise<ListActionResult>
     }
     logApiError('admin_upload_cover', err)
     return { ok: false, error: MESSAGES.internal }
+  }
+  if (!isPublicAssetUrl(url, member.tenantId)) {
+    // uploadPublicImage siempre devuelve una URL del bucket propio; si no (configuración), no se guarda.
+    await removePublicImage(member.tenantId, 'cover', url)
+    return { ok: false, error: COVER_FIELDS.image_url }
   }
   const res = await runListRpc(
     'admin_upsert_cover',

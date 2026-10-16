@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   SOCIAL_URL_MESSAGE,
   brandSchema,
@@ -69,10 +69,18 @@ describe('marca', () => {
     expect(brandSchema.safeParse({ ...brand, brand_color: '#abc' }).success).toBe(false)
   })
 
-  test('nombre obligatorio; logo solo https', () => {
-    expect(errorsOf(brandSchema, { ...brand, name: '  ' }).name).toBe('Nombre: es obligatorio.')
-    expect(brandSchema.safeParse({ ...brand, logo_url: 'http://x.com/a.png' }).success).toBe(false)
-    expect(brandSchema.safeParse({ ...brand, logo_url: '' }).success).toBe(true)
+  test('nombre obligatorio; logo solo del bucket public-assets del proyecto', () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://proj.supabase.co')
+    try {
+      expect(errorsOf(brandSchema, { ...brand, name: '  ' }).name).toBe('Nombre: es obligatorio.')
+      expect(brandSchema.safeParse({ ...brand, logo_url: 'http://x.com/a.png' }).success).toBe(false)
+      expect(errorsOf(brandSchema, { ...brand, logo_url: 'https://x.com/a.png' }).logo_url).toMatch(/Sube la imagen/)
+      expect(brandSchema.safeParse({ ...brand, logo_url: '' }).success).toBe(true)
+      const own = 'https://proj.supabase.co/storage/v1/object/public/public-assets/11111111-2222-4333-8444-555555555555/logo/a.png'
+      expect(brandSchema.safeParse({ ...brand, logo_url: own }).success).toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 

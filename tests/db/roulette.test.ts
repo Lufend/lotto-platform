@@ -9,6 +9,9 @@ type User = Awaited<ReturnType<typeof createUser>>
 let a: Tenant, b: Tenant, empty: Tenant
 let adminA: User, adminB: User, sellerU: User
 const users: User[] = []
+/** URL pública del bucket propio (única forma que aceptan las RPC desde 0027). */
+const asset = (t: Tenant, kind: string) =>
+  `https://proj.supabase.co/storage/v1/object/public/public-assets/${t.tenantId}/${kind}/00000000-0000-4000-8000-000000000001.png`
 
 async function mkPaid(t: Tenant, number: number, status = 'paid', name = 'Mariana', last = 'Hernández') {
   const phone = '77' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0')
@@ -96,14 +99,14 @@ describe('admin_roulette_spin', () => {
 describe('admin_set_winner / admin_clear_winner', () => {
   test('boleto pagado → nombre enmascarado y número con ceros', async () => {
     const r = await asUser(adminA.id, async (tx) => {
-      const [{ r }] = await tx`select admin_set_winner(${a.raffleId}, 22, 0, 'roulette', 'https://example.test/g.png') as r`
+      const [{ r }] = await tx`select admin_set_winner(${a.raffleId}, 22, 0, 'roulette', ${asset(a, 'winner')}) as r`
       await tx.unsafe('reset role')
       const [row] = await tx`select winner_ticket, winner_name, winner_image from raffles where id = ${a.raffleId}`
       const [au] = await tx`select data from audit_log where tenant_id = ${a.tenantId} and action = 'set_winner'`
       return { r, row, au }
     })
     expect(r.r.sold).toBe(true)
-    expect(r.row).toMatchObject({ winner_ticket: '00022', winner_name: 'Mar*** Her***', winner_image: 'https://example.test/g.png' })
+    expect(r.row).toMatchObject({ winner_ticket: '00022', winner_name: 'Mar*** Her***', winner_image: asset(a, 'winner') })
     expect(r.au.data).toMatchObject({ number: 22, source: 'roulette', sold: true })
   })
 

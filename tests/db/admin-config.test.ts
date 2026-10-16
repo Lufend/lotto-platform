@@ -55,6 +55,9 @@ afterAll(async () => {
 })
 
 const J = (v: unknown) => sql.json(v as any)
+/** URL pública del bucket propio (única forma que aceptan las RPC desde 0027). */
+const asset = (t: Tenant, kind: string) =>
+  `https://proj.supabase.co/storage/v1/object/public/public-assets/${t.tenantId}/${kind}/00000000-0000-4000-8000-000000000001.png`
 const asOwner = (tx: Tx) => tx.unsafe('reset role')
 /** Error de la llamada como { message, detail } (null si no falla). */
 const errOf = (p: Promise<unknown>) =>
@@ -74,7 +77,7 @@ describe('admin_upsert_raffle', () => {
     const r = await asUser(adminA.id, async (tx) => {
       const [{ id }] = await tx`select admin_upsert_raffle(${a.tenantId}, ${J({
         ...baseRaffle('N001'), draw_date: '2027-01-01T20:00:00-06:00', opportunity_offsets: [100, 200],
-        opportunity_type: 'mixed', prize_images: ['https://x.test/a.png'], reservation_minutes: null,
+        opportunity_type: 'mixed', prize_images: [asset(a, 'prize')], reservation_minutes: null,
       })}, ${J([{ qty: 1, total: 50 }, { qty: 5, total: 200 }])}) as id`
       await asOwner(tx)
       const [raffle] = await tx`select * from raffles where id = ${id}`
@@ -91,7 +94,7 @@ describe('admin_upsert_raffle', () => {
     expect(r.raffle.tenant_id).toBe(a.tenantId)
     expect(r.raffle.code).toBe('N001')
     expect(r.raffle.opportunity_offsets).toEqual([100, 200])
-    expect(r.raffle.prize_images).toEqual(['https://x.test/a.png'])
+    expect(r.raffle.prize_images).toEqual([asset(a, 'prize')])
     expect(r.raffle.reservation_minutes).toBeNull()
     expect(r.raffle.is_active).toBe(true) // default de la tabla
     expect(r.pk1).toEqual([{ qty: 1, total: 50 }, { qty: 5, total: 200 }])
@@ -186,7 +189,7 @@ describe('admin_update_tenant', () => {
     const r = await asUser(adminA.id, async (tx) => {
       await tx`select admin_update_tenant(${a.tenantId}, ${J({
         name: 'Rifas A', brand_color: '#A1b2C3', whatsapp_channel_url: 'https://whatsapp.com/channel/x',
-        primary_phone: '8991234567', facebook_id: 'rifas.a', instagram_id: null, logo_url: 'https://x.test/l.png',
+        primary_phone: '8991234567', facebook_id: 'rifas.a', instagram_id: null, logo_url: asset(a, 'logo'),
         phone_country_code: '1', invert_color: true, allowed_states: ['TAMAULIPAS', 'NUEVO LEÓN'],
         faq: [{ q: '¿Cuándo?', a: 'Pronto' }], templates: { reservation: 'Hola {name}' },
         settings: { show_folio: true, phone_format: 'center', reservation_date_timezone: 'America/Mexico_City', unpaid_label: 'PENDIENTE' },
@@ -333,7 +336,7 @@ describe('cuentas de pago y portadas', () => {
 
   test('crear/borrar portada; rifa de otro tenant → invalid_input raffle_id', async () => {
     const r = await asUser(adminA.id, async (tx) => {
-      const [{ id }] = await tx`select admin_upsert_cover(${a.tenantId}, ${J({ image_url: 'https://x.test/c.png', raffle_id: a.raffleId })}) as id`
+      const [{ id }] = await tx`select admin_upsert_cover(${a.tenantId}, ${J({ image_url: asset(a, 'cover'), raffle_id: a.raffleId })}) as id`
       await asOwner(tx)
       const [c] = await tx`select * from covers where id = ${id}`
       await tx.unsafe('set local role authenticated')
@@ -341,9 +344,9 @@ describe('cuentas de pago y portadas', () => {
       await asOwner(tx)
       return { c, gone: (await tx`select 1 from covers where id = ${id}`).length === 0 }
     })
-    expect(r.c).toMatchObject({ tenant_id: a.tenantId, raffle_id: a.raffleId, image_url: 'https://x.test/c.png' })
+    expect(r.c).toMatchObject({ tenant_id: a.tenantId, raffle_id: a.raffleId, image_url: asset(a, 'cover') })
     expect(r.gone).toBe(true)
-    expect(await callErr(adminA.id, (tx) => tx`select admin_upsert_cover(${a.tenantId}, ${J({ image_url: 'https://x.test/c.png', raffle_id: b.raffleId })})`))
+    expect(await callErr(adminA.id, (tx) => tx`select admin_upsert_cover(${a.tenantId}, ${J({ image_url: asset(a, 'cover'), raffle_id: b.raffleId })})`))
       .toEqual({ message: 'invalid_input', detail: 'raffle_id' })
     expect(await callErr(adminA.id, (tx) => tx`select admin_upsert_cover(${a.tenantId}, ${J({ image_url: 'javascript:alert(1)' })})`))
       .toEqual({ message: 'invalid_input', detail: 'image_url' })
@@ -437,7 +440,7 @@ describe('vendedor no puede llamar ninguna', () => {
     ['admin_set_raffle_sellers', (tx: Tx) => tx`select admin_set_raffle_sellers(${a.raffleId}, ${[s1]}::uuid[])`],
     ['admin_upsert_payment_account', (tx: Tx) => tx`select admin_upsert_payment_account(${a.tenantId}, ${J({ type: 'oxxo' })})`],
     ['admin_delete_payment_account', (tx: Tx) => tx`select admin_delete_payment_account(${accountA})`],
-    ['admin_upsert_cover', (tx: Tx) => tx`select admin_upsert_cover(${a.tenantId}, ${J({ image_url: 'https://x.test/c.png' })})`],
+    ['admin_upsert_cover', (tx: Tx) => tx`select admin_upsert_cover(${a.tenantId}, ${J({ image_url: asset(a, 'cover') })})`],
     ['admin_reorder', (tx: Tx) => tx`select admin_reorder('sellers', ${[s1, s2]}::uuid[])`],
     ['admin_update_contact', (tx: Tx) => tx`select admin_update_contact(${contactA}, ${'X'}, null, null)`],
     ['admin_set_contact_blocked', (tx: Tx) => tx`select admin_set_contact_blocked(${contactA}, true)`],

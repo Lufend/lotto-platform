@@ -7,6 +7,7 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcErrorCode } from '@/lib/api/errors'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
+import { isPublicAssetUrl } from '@/lib/admin/asset-url'
 import { getRouletteRaffle, lookupTicket, readDrawHolder, type Holder, type RouletteRaffle, type TicketLookup } from '@/lib/admin/roulette'
 import { validWinnerKey, type WinnerSource } from '@/lib/admin/roulette-wheel'
 
@@ -102,7 +103,7 @@ export async function setWinner(
   if (!validWinnerKey(ctx.raffle, number, sign)) return { ok: false, error: 'Revisa el número y el signo.' }
   if (source !== 'roulette' && source !== 'lottery' && source !== 'manual') return { ok: false, error: MESSAGES.invalid_input }
   const img = typeof image === 'string' && image.trim() ? image.trim() : null
-  if (img !== null && (!img.startsWith('https://') || img.length > 2000)) return { ok: false, error: 'Imagen no válida.' }
+  if (img !== null && !isPublicAssetUrl(img, ctx.member.tenantId)) return { ok: false, error: 'Imagen no válida.' }
   const supabase = await createServerSupabase()
   const { data, error } = await supabase.rpc('admin_set_winner', {
     p_raffle_id: ctx.raffle.id,
