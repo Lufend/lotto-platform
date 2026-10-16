@@ -122,6 +122,52 @@ describe('admin_set_winner / admin_clear_winner', () => {
     await expect(asUser(adminA.id, (tx) => tx`select admin_set_winner(${a.raffleId}, 22, 0, 'otro')`)).rejects.toThrow(/invalid_input/)
   })
 
+  test('número fuera de rango, negativo o signo inválido → invalid_input (sin truncar)', async () => {
+    // Rifa a: start_from 1, 1000 boletos, 5 dígitos, sin signo.
+    for (const [n, sg] of [[1001, 0], [0, 0], [-1, 0], [22, 1], [22, 13], [22, -1]] as const) {
+      await expect(asUser(adminA.id, (tx) => tx`select admin_set_winner(${a.raffleId}, ${n}, ${sg}, 'manual')`)).rejects.toThrow(/invalid_input/)
+    }
+    const s = await createTenant({ digits: 3, totalTickets: 1000, startFrom: 0 })
+    try {
+      const adm = await createUser()
+      users.push(adm)
+      await sql`insert into members(user_id, tenant_id, role) values (${adm.id}, ${s.tenantId}, 'admin')`
+      await expect(asUser(adm.id, (tx) => tx`select admin_set_winner(${s.raffleId}, 1000, 0, 'manual')`)).rejects.toThrow(/invalid_input/)
+      const [{ r }] = await asUser(adm.id, (tx) => tx`select admin_set_winner(${s.raffleId}, 7, 0, 'manual') as r`)
+      expect((r as any).winner_ticket).toBe('007')
+      // Rifa por signo: el signo 0 no es válido; 1-12 sí.
+      await sql`update raffles set is_sign = true where id = ${s.raffleId}`
+      await expect(asUser(adm.id, (tx) => tx`select admin_set_winner(${s.raffleId}, 7, 0, 'manual')`)).rejects.toThrow(/invalid_input/)
+      const [{ r: ok }] = await asUser(adm.id, (tx) => tx`select admin_set_winner(${s.raffleId}, 7, 5, 'manual') as r`)
+      expect((ok as any).sold).toBe(false)
+    } finally {
+      await s.cleanup()
+    }
+  })
+
+  test('borrar el contacto conserva el historial de la ruleta', async () => {
+    const t = await createTenant()
+    try {
+      const cid = await mkPaid(t, 5)
+      const claims = JSON.stringify({ sub: adminA.id, role: 'authenticated' })
+      await sql`insert into members(user_id, tenant_id, role) values (${adminA.id}, ${t.tenantId}, 'admin')`
+      await sql.begin(async (tx) => {
+        await tx.unsafe('set local role authenticated')
+        await tx`select set_config('request.jwt.claims', ${claims}, true)`
+        await tx`select admin_roulette_spin(${t.raffleId})`
+      })
+      await sql`delete from tickets where raffle_id = ${t.raffleId}`
+      await sql`delete from reservations where raffle_id = ${t.raffleId}`
+      await sql`delete from contacts where id = ${cid}`
+      const rows = await sql`select contact_id, holder_masked from roulette_draws where raffle_id = ${t.raffleId}`
+      expect(rows).toHaveLength(1)
+      expect(rows[0].contact_id).toBeNull()
+      expect(rows[0].holder_masked).toBe('Mar*** Her***')
+    } finally {
+      await t.cleanup()
+    }
+  })
+
   test('seller y admin ajeno → forbidden; clear_winner limpia', async () => {
     await expect(asUser(sellerU.id, (tx) => tx`select admin_set_winner(${a.raffleId}, 22, 0, 'manual')`)).rejects.toThrow(/forbidden/)
     await expect(asUser(adminB.id, (tx) => tx`select admin_clear_winner(${a.raffleId})`)).rejects.toThrow(/forbidden/)
