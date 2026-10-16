@@ -39,6 +39,22 @@ export function normalizeHost(host: string): string {
   return h
 }
 
+const DOMAIN_LABELS = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/
+
+/**
+ * Dominio capturado en la plataforma → forma guardada en `tenant_domains` (la que busca el proxy con
+ * `normalizeHost`), o null si no es un nombre de host válido (ASCII; IDN en punycode). Quita esquema y
+ * ruta/consulta y luego aplica `normalizeHost`. Idéntica a `normalize_domain` en SQL (0024).
+ */
+export function normalizeDomainInput(input: string): string | null {
+  if (/[^\x00-\x7f]/.test(input)) return null
+  let h = input.trim().toLowerCase()
+  h = h.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+  h = h.replace(/[/?#].*$/, '')
+  h = normalizeHost(h)
+  return h.length <= 253 && DOMAIN_LABELS.test(h) ? h : null
+}
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 /**

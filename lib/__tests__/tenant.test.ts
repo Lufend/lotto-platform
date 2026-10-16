@@ -1,4 +1,4 @@
-import { normalizeHost, hostToLookup, requestHost } from '@/lib/tenant'
+import { normalizeHost, normalizeDomainInput, hostToLookup, requestHost } from '@/lib/tenant'
 
 const none = () => new URLSearchParams()
 
@@ -63,4 +63,15 @@ describe('requestHost', () => {
     expect(requestHost('localhost:3000', null)).toBe('localhost:3000')
     expect(requestHost('localhost:3000', ' ')).toBe('localhost:3000')
   })
+})
+
+test('normalizeDomainInput: quita esquema, ruta, puerto, www y punto final; rechaza lo inválido', () => {
+  expect(normalizeDomainInput('  HTTPS://www.RifasX.com:8443/admin?x=1#a ')).toBe('rifasx.com')
+  expect(normalizeDomainInput('rifas.mx.')).toBe('rifas.mx')
+  expect(normalizeDomainInput('e2e-abc.localhost')).toBe('e2e-abc.localhost')
+  expect(normalizeDomainInput('xn--rifas-ola.mx')).toBe('xn--rifas-ola.mx')
+  for (const bad of ['', '   ', 'localhost', 'rifas', 'ri fas.mx', 'user@rifas.mx', '-rifas.mx', 'rifas-.mx', 'rifás.mx',
+    'rifas..mx', 'Ka.mx', 'a'.repeat(64) + '.mx', ('a'.repeat(60) + '.').repeat(5) + 'mx']) {
+    expect(normalizeDomainInput(bad), bad).toBeNull()
+  }
 })
