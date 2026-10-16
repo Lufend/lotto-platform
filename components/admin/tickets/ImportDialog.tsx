@@ -9,6 +9,7 @@ import { IMPORT_COLUMNS, parseImportCsv, type ImportError, type ImportRow } from
 import { IMPORT_CHUNK } from '@/lib/admin/ticket-list'
 import { MESSAGES } from '@/lib/domain/messages'
 import { formatNumber } from '@/lib/domain/opportunities'
+import { unpaidExpiryText } from '@/lib/domain/reserve-ui'
 import { FormError, ticketLabel, type RaffleInfo } from './shared'
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -121,6 +122,9 @@ export function ImportDialog({ raffle, onClose }: { raffle: RaffleInfo; onClose:
               />
             </div>
             {parsed ? <Preview parsed={parsed} digits={raffle.digits} fileName={fileName} /> : null}
+            <p data-testid="unpaid-expiry" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+              {unpaidExpiryText(raffle.reservation_minutes)} Las filas con pagado = sí quedan pagadas al importar.
+            </p>
             <FormError>{error}</FormError>
             {progress ? (
               <p role="status" className="text-neutral-600">

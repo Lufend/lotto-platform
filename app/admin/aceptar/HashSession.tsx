@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createBrowserSupabase } from '@/lib/supabase/browser'
+import { markLinkVerified } from '@/lib/admin/auth-actions'
 
 /**
  * Enlaces de invitación con flujo implícito: Supabase redirige con `#access_token=…&refresh_token=…`
@@ -23,7 +24,8 @@ export function HashSession({ linkError }: { linkError: boolean }) {
       access_token && refresh_token
         ? createBrowserSupabase()
             .auth.setSession({ access_token, refresh_token })
-            .then(({ error }) => !error)
+            // El servidor confirma que la sesión viene de un enlace recién verificado (cookie de 15 min).
+            .then(({ error }) => (error ? false : markLinkVerified()))
         : Promise.resolve(false)
     // Con sesión, el servidor vuelve a renderizar la página con el formulario de contraseña.
     void result.then((ok) => (ok ? router.refresh() : setStatus('invalid')))

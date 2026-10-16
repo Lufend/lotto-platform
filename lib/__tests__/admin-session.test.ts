@@ -83,7 +83,7 @@ test('navegación por rol', () => {
   const labels = (r: Parameters<typeof navItemsFor>[0]) => navItemsFor(r).map((i) => i.label)
   expect(labels('admin')).toEqual(['Inicio', 'Rifas', 'Boletos', 'Comprobantes', 'Participantes', 'Configuración'])
   expect(labels('superadmin')).toEqual(labels('admin'))
-  expect(labels('seller')).toEqual(['Inicio', 'Boletos', 'Comprobantes', 'Participantes'])
+  expect(labels('seller')).toEqual(['Inicio', 'Boletos', 'Comprobantes'])
 })
 
 test('isNavActive', () => {

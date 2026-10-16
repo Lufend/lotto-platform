@@ -56,9 +56,8 @@ async function freeNumber(): Promise<number> {
   return row.n as number
 }
 
-/** Intenta apartar en el sitio público y devuelve el diálogo (sin enviar a WhatsApp). */
+/** Intenta apartar en el sitio público y devuelve el diálogo. */
 async function tryReserve(page: Page, num: number) {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   await page.goto('/D001-lista')
   await page.getByRole('textbox', { name: 'Buscar número' }).fill(pad(num))
   await page.getByRole('button', { name: 'Buscar', exact: true }).click()
@@ -145,10 +144,10 @@ test.describe('admin', () => {
     const [c2] = await sql`select blocked from contacts where tenant_id = ${tenantId} and phone = ${PHONE}`
     expect(c2.blocked).toBe(false)
 
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await page.screenshot({
-      path: '.superpowers/sdd/2026-10-15-plan-3-panel/task-9-participante.png',
-    })
+    if (process.env.SHOTS === '1') {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.screenshot({ path: '.superpowers/sdd/2026-10-15-plan-3-panel/task-9-participante.png' })
+    }
   })
 
   test('teléfono inválido o inexistente → 404', async ({ page }) => {

@@ -159,7 +159,6 @@ test('crea la rifa en el panel con 2 paquetes y queda a la venta', async ({ page
 
 test('sitio: maquinita 1 número → APARTAR → comprobante en la ventana → admin aprueba → PAGADO', async ({ page }) => {
   test.setTimeout(120_000)
-  await page.route('https://api.whatsapp.com/**', (r) => r.abort())
   await page.goto(`/${CODE}-lista`)
   await expect(page.getByRole('heading', { name: 'Ciclo completo E2E' })).toBeVisible()
   await page.getByRole('button', { name: 'MAQUINITA DE LA SUERTE' }).click()

@@ -13,7 +13,7 @@ import { formatReservedAt } from '@/lib/domain/dates'
 import { MESSAGES } from '@/lib/domain/messages'
 import { BlockedBadge } from './BlockedBadge'
 
-const PROOF_LABEL = { pending: 'En revisión', approved: 'Aprobado', rejected: 'Rechazado' } as const
+const PROOF_LABEL = { pending: 'En revisión', approved: 'Aprobado', rejected: 'Rechazado', closed: 'Cerrado' } as const
 
 export function ContactDetailView({ contact, states, timeZone }: { contact: ContactDetail; states: string[]; timeZone: string }) {
   return (
@@ -58,10 +58,10 @@ function EditCard({ contact, states }: { contact: ContactDetail; states: string[
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <FormField id="c-name" label="Nombre">
-          <Input id="c-name" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} className="h-9 bg-white" />
+          <Input id="c-name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className="h-9 bg-white" />
         </FormField>
         <FormField id="c-last" label="Apellido">
-          <Input id="c-last" maxLength={60} value={lastName} onChange={(e) => setLastName(e.target.value)} className="h-9 bg-white" />
+          <Input id="c-last" maxLength={100} value={lastName} onChange={(e) => setLastName(e.target.value)} className="h-9 bg-white" />
         </FormField>
         <FormField id="c-state" label="Estado">
           <select id="c-state" value={state} onChange={(e) => setState(e.target.value)} className={SELECT_CLASS}>

@@ -4,6 +4,7 @@ import { parseProofParams, proofFileKind, proofQuery } from './proof-list'
 describe('parseProofParams', () => {
   it('por defecto pendientes, página 1', () => expect(parseProofParams({})).toEqual({ status: 'pending', page: 1 }))
   it('lee estado y página', () => expect(parseProofParams({ estado: 'rejected', page: '3' })).toEqual({ status: 'rejected', page: 3 }))
+  it('acepta la pestaña de cerrados', () => expect(parseProofParams({ estado: 'closed' })).toEqual({ status: 'closed', page: 1 }))
   it('descarta valores inválidos', () =>
     expect(parseProofParams(new URLSearchParams('estado=x&page=-2'))).toEqual({ status: 'pending', page: 1 }))
 })

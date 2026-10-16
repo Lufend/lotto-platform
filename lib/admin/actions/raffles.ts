@@ -9,6 +9,7 @@ import { RPC_FIELD_MESSAGES, SHAPE_FIELDS, fieldErrors, raffleSchema, type Raffl
 import { raffleSellerIds } from '@/lib/admin/raffles'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
+import { cleanPrizeHtml } from '@/lib/admin/html-save'
 
 export type FieldErrors = Partial<Record<RaffleField, string>>
 
@@ -37,7 +38,7 @@ export async function saveRaffle(input: unknown): Promise<SaveRaffleResult> {
     code: r.code.trim(),
     name: r.name.trim(),
     title: r.title.trim(),
-    prize_html: orNull(r.prize_html),
+    prize_html: cleanPrizeHtml(r.prize_html),
     reserved_ticket_message: orNull(r.reserved_ticket_message),
     extra_message: orNull(r.extra_message),
     reminder_1: orNull(r.reminder_1),
@@ -58,7 +59,7 @@ export async function saveRaffle(input: unknown): Promise<SaveRaffleResult> {
 
   let sellersError: string | null = null
   try {
-    const current = id ? await raffleSellerIds(savedId) : []
+    const current = id ? await raffleSellerIds(member.tenantId, savedId) : []
     const same = current.length === seller_ids.length && current.every((s) => seller_ids.includes(s))
     if (!same) {
       const { error: e } = await supabase.rpc('admin_set_raffle_sellers', { p_raffle_id: savedId, p_seller_ids: seller_ids })

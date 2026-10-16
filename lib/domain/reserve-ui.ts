@@ -47,11 +47,27 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * "Tienes 2 horas para subir tu comprobante.", "… 45 minutos …", "… 1 hora y 30 minutos …".
  */
 export function payDeadlineText(minutes: number | null): string | null {
+  const d = durationText(minutes)
+  return d ? `Tienes ${d} para subir tu comprobante.` : null
+}
+
+/** Duración en horas y minutos ("2 horas", "1 hora y 30 minutos", "45 minutos"); null/≤ 0 → null. */
+export function durationText(minutes: number | null | undefined): string | null {
   if (!minutes || minutes <= 0) return null
   const h = Math.floor(minutes / 60)
   const m = minutes % 60
-  const parts = [h ? plural(h, 'hora', 'horas') : '', m ? plural(m, 'minuto', 'minutos') : ''].filter(Boolean)
-  return `Tienes ${parts.join(' y ')} para subir tu comprobante.`
+  return [h ? plural(h, 'hora', 'horas') : '', m ? plural(m, 'minuto', 'minutos') : ''].filter(Boolean).join(' y ')
+}
+
+/**
+ * Aviso del panel antes de apartar a mano o importar: los apartados del panel siguen el plazo de pago
+ * de la rifa igual que los del sitio (`reservation_minutes`; null → no vencen).
+ */
+export function unpaidExpiryText(minutes: number | null | undefined): string {
+  const d = durationText(minutes)
+  return d
+    ? `Los boletos sin pagar se liberan en ${d} si no se sube comprobante.`
+    : 'Los boletos sin pagar no vencen (esta rifa no tiene plazo de pago).'
 }
 
 /** Comprobante en el verificador (`lookup_tickets.proofs`): solo estado, motivo y fecha. */

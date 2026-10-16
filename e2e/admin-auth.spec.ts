@@ -54,6 +54,17 @@ test.describe('sin sesión', () => {
   })
 })
 
+test.describe('aceptar con sesión ya iniciada', () => {
+  test.use({ storageState: storageStatePath('admin') })
+
+  test('sin enlace recién verificado no hay formulario de contraseña', async ({ page }) => {
+    await page.goto('/admin/aceptar')
+    await expect(page.getByRole('heading', { name: 'Define tu contraseña' })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('El enlace no es válido o ya caducó')
+    await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
+  })
+})
+
 test.describe('login', () => {
   test('admin ve Inicio y Configuración; next interno se respeta', async ({ page }) => {
     await loginAs(page, 'admin', '/admin/boletos')
@@ -156,11 +167,27 @@ test.describe('invitación', () => {
     await page.goto(`/admin/aceptar?token_hash=${encodeURIComponent(tokenHash)}&type=invite`)
     await expect(page).toHaveURL(/\/admin\/aceptar$/)
     const password = await definePassword(page, email)
+    // La cookie del enlace se consumió: con la sesión abierta ya no se ofrece cambiar la contraseña.
+    await page.goto('/admin/aceptar')
+    await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('El enlace no es válido o ya caducó')
+    await page.goto('/admin')
 
     await page.getByRole('button', { name: 'Cerrar sesión' }).click()
     await expect(page).toHaveURL(/\/admin\/login$/)
     await submitLogin(page, email, password)
     await expect(page).toHaveURL(/\/admin$/)
+  })
+
+  test('enlace válido de un usuario sin membresía en este cliente → sin formulario', async ({ page }) => {
+    const email = `ajeno+${randomUUID()}@demo.test`
+    const { data, error } = await authAdmin.generateLink({ type: 'invite', email })
+    if (error || !data.user) throw new Error(`generateLink: ${error?.code}`)
+    created.push(data.user.id)
+    await page.goto(`/admin/aceptar?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=invite`)
+    await expect(page).toHaveURL(/\/admin\/aceptar$/)
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText('Tu cuenta no tiene acceso a este panel.')
+    await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
   })
 
   test('enlace con flujo implícito (#access_token) → define contraseña', async ({ page }) => {

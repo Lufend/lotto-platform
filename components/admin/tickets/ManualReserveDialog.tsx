@@ -10,7 +10,7 @@ import { parseNumberList } from '@/lib/admin/number-list'
 import { MESSAGES } from '@/lib/domain/messages'
 import { formatNumber } from '@/lib/domain/opportunities'
 import { SIGNS } from '@/lib/domain/signs'
-import type { ReserveResult } from '@/lib/domain/reserve-ui'
+import { unpaidExpiryText, type ReserveResult } from '@/lib/domain/reserve-ui'
 import { ContactFields, emptyContact } from './ContactFields'
 import { FormError, FormField, SELECT_CLASS, type RaffleInfo } from './shared'
 
@@ -128,6 +128,9 @@ export function ManualReserveDialog({
               </FormField>
             ) : null}
             <ContactFields idPrefix="manual" value={contact} onChange={setContact} states={states} stateRequired={stateRequired} />
+            <p data-testid="unpaid-expiry" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {unpaidExpiryText(raffle.reservation_minutes)}
+            </p>
             <FormError>{error}</FormError>
             <DialogFooter className="m-0 rounded-none border-0 bg-transparent p-0">
               <Button type="button" variant="outline" className="h-9" onClick={onClose} disabled={pending}>

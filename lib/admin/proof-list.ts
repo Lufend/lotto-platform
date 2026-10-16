@@ -1,14 +1,16 @@
 /** Tipos y parámetros de la cola de comprobantes del panel (puro: servidor y cliente). */
 import type { TicketStatus } from '@/lib/admin/ticket-list'
 
-export type ProofStatus = 'pending' | 'approved' | 'rejected'
+/** closed: pendiente que se cerró solo porque el contacto ya no tenía boletos en revisión (0021). */
+export type ProofStatus = 'pending' | 'approved' | 'rejected' | 'closed'
 
-export const PROOF_STATUSES: readonly ProofStatus[] = ['pending', 'approved', 'rejected']
+export const PROOF_STATUSES: readonly ProofStatus[] = ['pending', 'approved', 'rejected', 'closed']
 
 export const PROOF_TAB_LABEL: Record<ProofStatus, string> = {
   pending: 'Pendientes',
   approved: 'Aprobados',
   rejected: 'Rechazados',
+  closed: 'Cerrados',
 }
 
 export const PROOF_PAGE_SIZE = 20
@@ -36,7 +38,7 @@ function one(sp: RawParams, key: string): string | null {
   return (Array.isArray(v) ? v[0] : v) ?? null
 }
 
-/** `?estado=pending|approved|rejected&page=` (valores inválidos → pendientes, página 1). */
+/** `?estado=pending|approved|rejected|closed&page=` (valores inválidos → pendientes, página 1). */
 export function parseProofParams(sp: RawParams): { status: ProofStatus; page: number } {
   const estado = one(sp, 'estado')
   const pageRaw = Number(one(sp, 'page'))

@@ -33,8 +33,8 @@ export const STATUS_LABEL: Record<TicketStatus, string> = {
 }
 
 export const PAGE_SIZE = 50
-/** Máximo por llamada de `admin_list_tickets` (p_limit 1–200). */
-export const EXPORT_PAGE_SIZE = 200
+/** Filas por llamada de `admin_export_tickets` (p_limit 1–1000; paginación por llave number, sign). */
+export const EXPORT_PAGE_SIZE = 1000
 /** Filas por llamada a la acción de importación. */
 export const IMPORT_CHUNK = 500
 

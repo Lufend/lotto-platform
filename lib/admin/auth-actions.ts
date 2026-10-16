@@ -1,11 +1,13 @@
 'use server'
 
+import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { getTenant } from '@/lib/tenant'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { fetchMembership } from '@/lib/admin/session'
 import { ADMIN_HOME, ADMIN_LOGIN, safeNext } from '@/lib/admin/paths'
 import { logApiError } from '@/lib/api/errors'
+import { INVITE_COOKIE, inviteCookieOptions, isFreshLinkAuth } from '@/lib/admin/accept'
 
 export type FormState = { error?: string; email?: string }
 
@@ -46,7 +48,26 @@ export async function logout(): Promise<void> {
   redirect(ADMIN_LOGIN)
 }
 
-/** Define la contraseña tras aceptar la invitación (requiere la sesión creada por el enlace). */
+const EXPIRED_LINK = 'El enlace caducó o ya se usó. Pide una nueva invitación.'
+
+/**
+ * Flujo implícito (`#access_token`): el navegador ya canjeó el enlace y guardó la sesión. Si el JWT
+ * prueba un enlace de correo verificado hace ≤ 15 min (`amr`), deja la cookie `invite_verified`.
+ */
+export async function markLinkVerified(): Promise<boolean> {
+  const supabase = await createServerSupabase()
+  const { data, error } = await supabase.auth.getClaims()
+  const claims = data?.claims as { sub?: string; amr?: unknown } | undefined
+  if (error || !claims?.sub || !isFreshLinkAuth(claims.amr, Math.floor(Date.now() / 1000))) return false
+  ;(await cookies()).set(INVITE_COOKIE, claims.sub, inviteCookieOptions(process.env.NODE_ENV === 'production'))
+  return true
+}
+
+/**
+ * Define la contraseña tras aceptar la invitación. Exige la sesión creada por el enlace, la cookie
+ * `invite_verified` de ese mismo usuario (enlace verificado hace ≤ 15 min) y membresía en este cliente
+ * (o superadmin). La cookie se borra al guardar.
+ */
 export async function setPassword(_prev: FormState, formData: FormData): Promise<FormState> {
   const password = String(formData.get('password') ?? '')
   const confirm = String(formData.get('confirm') ?? '')
@@ -56,7 +77,13 @@ export async function setPassword(_prev: FormState, formData: FormData): Promise
 
   const supabase = await createServerSupabase()
   const { data: userData, error: userError } = await supabase.auth.getUser()
-  if (userError || !userData.user) return { error: 'El enlace caducó o ya se usó. Pide una nueva invitación.' }
+  if (userError || !userData.user) return { error: EXPIRED_LINK }
+  const jar = await cookies()
+  if (jar.get(INVITE_COOKIE)?.value !== userData.user.id) return { error: EXPIRED_LINK }
+  const tenant = await getTenant()
+  if (!(await fetchMembership(supabase, userData.user.id, tenant.id))) {
+    return { error: 'Tu cuenta no tiene acceso a este panel.' }
+  }
 
   const { error } = await supabase.auth.updateUser({ password })
   if (error) {
@@ -65,5 +92,6 @@ export async function setPassword(_prev: FormState, formData: FormData): Promise
     logApiError('admin/set-password', error)
     return { error: 'No se pudo guardar la contraseña. Inténtalo de nuevo.' }
   }
+  jar.delete({ name: INVITE_COOKIE, path: '/admin' })
   redirect(ADMIN_HOME)
 }

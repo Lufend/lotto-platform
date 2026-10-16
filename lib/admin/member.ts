@@ -43,13 +43,13 @@ export function hasRole(role: Role, roles?: readonly Role[]): boolean {
 
 export type NavItem = { href: string; label: string; roles?: readonly Role[] }
 
-/** Navegación del panel; `roles` omitido = todos. Configuración y Rifas no las ve el vendedor. */
+/** Navegación del panel; `roles` omitido = todos. Rifas, Participantes y Configuración no las ve el vendedor. */
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/admin', label: 'Inicio' },
   { href: '/admin/rifas', label: 'Rifas', roles: ['superadmin', 'admin'] },
   { href: '/admin/boletos', label: 'Boletos' },
   { href: '/admin/comprobantes', label: 'Comprobantes' },
-  { href: '/admin/participantes', label: 'Participantes' },
+  { href: '/admin/participantes', label: 'Participantes', roles: ['superadmin', 'admin'] },
   { href: '/admin/configuracion', label: 'Configuración', roles: ['superadmin', 'admin'] },
 ]
 

@@ -75,6 +75,11 @@ export function ProofCard({
             <span className="text-neutral-500"> ({inReview.length === 1 ? '1 boleto en revisión' : `${inReview.length} boletos en revisión`})</span>
           </p>
         ) : null}
+        {proof.status === 'closed' ? (
+          <p className="rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
+            Cerrado sin revisión: sus boletos ya se pagaron, liberaron o vencieron.
+          </p>
+        ) : null}
         {proof.status === 'rejected' && proof.rejectReason ? (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
             <span className="font-medium">Motivo del rechazo:</span> {proof.rejectReason}

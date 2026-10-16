@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { isInternalPath, latestProofNotice, newIdempotencyKey, payDeadlineText, unpaidFor, unpaidText } from '../reserve-ui'
+import { describe, expect, it, test } from 'vitest'
+import { isInternalPath, latestProofNotice, newIdempotencyKey, payDeadlineText, unpaidExpiryText, unpaidFor, unpaidText } from '../reserve-ui'
 
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -77,5 +77,16 @@ describe('latestProofNotice', () => {
     // Un solo punto final se quita (el aviso agrega ". Sube uno nuevo…").
     expect(latestProofNotice([{ status: 'rejected', reject_reason: ' No se lee. ', created_at: at(1) }])).toEqual({ kind: 'rejected', reason: 'No se lee' })
     expect(latestProofNotice([{ status: 'rejected', reject_reason: 'Espera...', created_at: at(1) }])).toEqual({ kind: 'rejected', reason: 'Espera..' })
+  })
+})
+
+describe('unpaidExpiryText (avisos del panel al apartar/importar)', () => {
+  test('con plazo: horas y minutos de reservation_minutes', () => {
+    expect(unpaidExpiryText(1440)).toBe('Los boletos sin pagar se liberan en 24 horas si no se sube comprobante.')
+    expect(unpaidExpiryText(90)).toBe('Los boletos sin pagar se liberan en 1 hora y 30 minutos si no se sube comprobante.')
+  })
+  test('sin plazo → no vencen', () => {
+    expect(unpaidExpiryText(null)).toBe('Los boletos sin pagar no vencen (esta rifa no tiene plazo de pago).')
+    expect(unpaidExpiryText(0)).toBe(unpaidExpiryText(null))
   })
 })

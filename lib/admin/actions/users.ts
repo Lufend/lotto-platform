@@ -5,14 +5,15 @@ import { refresh } from 'next/cache'
 import { z } from 'zod'
 import { requireMember } from '@/lib/admin/session'
 import { createServiceClient } from '@/lib/supabase/service'
-import { MESSAGES, logApiError } from '@/lib/api/errors'
+import { createServerSupabase } from '@/lib/supabase/server'
+import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import { issuesByKey } from '@/lib/admin/schemas'
 import { requestHost } from '@/lib/tenant'
 import { inviteRedirectUrl, inviteSchema, memberStatus, type ListActionResult } from '@/lib/admin/config-lists'
 import { decideInvite, decideResend, inviteOutcomeResult, type ExistingUser, type SendResult } from '@/lib/admin/invite-flow'
 
 /*
- * Usuarios del panel. Todo con service role (Auth admin API y `members`), siempre DESPUÉS de
+ * Usuarios del panel. Service role (Auth admin API y `members`) siempre DESPUÉS de
  * `requireMember(['admin','superadmin'])` y con el tenant del miembro (nunca del cliente).
  * Solo se tocan filas `members` de este cliente con rol admin/seller; jamás el usuario de Auth.
  */
@@ -151,18 +152,21 @@ export async function resendInvite(memberId: unknown): Promise<ListActionResult>
 }
 
 /**
- * Quita el acceso: borra la fila `members` (el usuario de Auth se conserva). No se puede quitar a sí
- * mismo ni al último administrador del cliente; los superadmins no se tocan aquí.
+ * Quita el acceso con `admin_remove_member` (sesión del usuario; atómica: bloquea los admins del cliente y
+ * rechaza quitarse a sí mismo o al último administrador). Solo filas admin/seller de este cliente; los
+ * superadmins y el usuario de Auth no se tocan. La RPC escribe la auditoría.
  */
 export async function removeAccess(memberId: unknown): Promise<ListActionResult> {
   const member = await requireMember(['admin', 'superadmin'])
   const id = z.uuid().safeParse(memberId)
   if (!id.success) return { ok: false, error: MESSAGES.invalid_input }
-  const db = createServiceClient()
 
+  // Pertenencia al cliente actual (la RPC deriva el tenant de la fila; esto evita tocar otro cliente
+  // cuando el usuario es admin en varios).
+  const db = createServiceClient()
   const { data: target, error } = await db
     .from('members')
-    .select('id, user_id, role')
+    .select('id')
     .eq('id', id.data)
     .eq('tenant_id', member.tenantId)
     .in('role', ['admin', 'seller'])
@@ -172,26 +176,17 @@ export async function removeAccess(memberId: unknown): Promise<ListActionResult>
     return { ok: false, error: MESSAGES.internal }
   }
   if (!target) return { ok: false, error: GONE }
-  if (target.user_id === member.userId) return { ok: false, error: 'No puedes quitarte el acceso a ti mismo.' }
-  if (target.role === 'admin') {
-    const { count, error: countErr } = await db
-      .from('members')
-      .select('id', { count: 'exact', head: true })
-      .eq('tenant_id', member.tenantId)
-      .eq('role', 'admin')
-    if (countErr) {
-      logApiError('admin_remove_member:count', countErr)
-      return { ok: false, error: MESSAGES.internal }
-    }
-    if ((count ?? 0) <= 1) return { ok: false, error: 'Debe quedar al menos un administrador.' }
-  }
 
-  const { error: delErr } = await db.from('members').delete().eq('id', target.id).eq('tenant_id', member.tenantId)
-  if (delErr) {
-    logApiError('admin_remove_member:delete', delErr)
-    return { ok: false, error: MESSAGES.internal }
+  const supabase = await createServerSupabase()
+  const { error: rpcErr } = await supabase.rpc('admin_remove_member', { p_member_id: target.id })
+  if (rpcErr) {
+    const { code, field } = rpcFieldError(rpcErr)
+    if (code === 'invalid_input' && field === 'self') return { ok: false, error: 'No puedes quitarte el acceso a ti mismo.' }
+    if (code === 'invalid_input' && field === 'last_admin') return { ok: false, error: 'Debe quedar al menos un administrador.' }
+    if (code === 'not_found') return { ok: false, error: GONE }
+    if (code === 'internal') logApiError('admin_remove_member', rpcErr)
+    return { ok: false, error: MESSAGES[code] }
   }
-  await audit(db, member.tenantId, member.userId, 'remove_member', target.id, target.role)
   refresh()
   return { ok: true }
 }

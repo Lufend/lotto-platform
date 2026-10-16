@@ -387,5 +387,11 @@ test.describe('seller', () => {
     await expect(page.getByText('Comprobantes de pago de tus clientes.')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Rechazados' })).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('alert').filter({ hasText: 'No se pudieron cargar' })).toHaveCount(0)
+
+    // Cuarta pestaña: comprobantes cerrados solos (sus boletos ya no estaban en revisión).
+    await page.getByRole('link', { name: 'Cerrados' }).click()
+    await expect(page).toHaveURL(/estado=closed/)
+    await expect(page.getByRole('link', { name: 'Cerrados' })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudieron cargar' })).toHaveCount(0)
   })
 })

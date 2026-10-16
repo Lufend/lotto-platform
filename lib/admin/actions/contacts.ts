@@ -15,8 +15,8 @@ export type ContactResult = { ok: true } | { ok: false; error: string; field?: s
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FIELD_MESSAGE: Record<string, string> = {
-  name: 'Escribe el nombre (máx 60 caracteres).',
-  last_name: 'El apellido admite máx 60 caracteres.',
+  name: 'Escribe el nombre (máx 100 caracteres).',
+  last_name: 'El apellido admite máx 100 caracteres.',
   state: 'El estado admite máx 60 caracteres.',
 }
 

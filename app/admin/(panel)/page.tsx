@@ -29,7 +29,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/admin'>['searc
   const [member, sp] = await Promise.all([requireMember(), searchParams])
   const isSeller = member.role === 'seller'
   const title = isSeller ? 'Tus números' : 'Inicio'
-  const raffles = await listPanelRaffles()
+  const raffles = await listPanelRaffles(member.tenantId)
 
   if (!raffles) {
     return (

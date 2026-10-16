@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import postgres from 'postgres'
 import { credentials, storageStatePath } from './admin-helpers'
+import { unpaidExpiryText } from '../lib/domain/reserve-ui'
 
 // Teléfono exclusivo de esta spec. La limpieza borra solo lo de este teléfono en el cliente demo (boletos,
 // liberados, reservas, contacto) y las filas de audit_log que esta corrida dejó en la rifa D001.
@@ -10,7 +11,7 @@ test.describe.configure({ mode: 'serial' })
 
 let tenantId = ''
 let adminUserId: string | null = null
-let raffle: { id: string; start_from: number; total_tickets: number; digits: number }
+let raffle: { id: string; start_from: number; total_tickets: number; digits: number; reservation_minutes: number | null }
 let state = 'JALISCO'
 let nums: number[] = []
 const startedAt = new Date()
@@ -48,7 +49,7 @@ test.beforeAll(async () => {
   const [t] = await sql`select id, allowed_states from tenants where slug = 'demo'`
   tenantId = t.id
   if (t.allowed_states?.length) state = t.allowed_states[0]
-  const [r] = await sql`select id, start_from, total_tickets, digits from raffles where tenant_id = ${tenantId} and code = 'D001'`
+  const [r] = await sql`select id, start_from, total_tickets, digits, reservation_minutes from raffles where tenant_id = ${tenantId} and code = 'D001'`
   raffle = r as typeof raffle
   const [u] = await sql`select id from auth.users where email = ${credentials('admin').email}`
   adminUserId = (u?.id as string) ?? null
@@ -71,7 +72,6 @@ test.describe('admin', () => {
   test.use({ storageState: storageStatePath('admin') })
 
   test('apartado manual → pagar → filtrar → liberar → exportar → importar', async ({ page }) => {
-    await page.route('https://api.whatsapp.com/**', (r) => r.abort())
     await page.goto('/admin/boletos?rifa=D001')
     await expect(page.getByRole('heading', { name: 'Boletos', level: 1 })).toBeVisible()
 
@@ -84,6 +84,8 @@ test.describe('admin', () => {
     await dlg.getByLabel('Nombre').fill('Prueba')
     await dlg.getByLabel('Apellido').fill('Boletos')
     await dlg.getByLabel('Estado').selectOption(state)
+    // Aviso del plazo de pago (los apartados del panel vencen igual que los del sitio).
+    await expect(dlg.getByTestId('unpaid-expiry')).toHaveText(unpaidExpiryText(raffle.reservation_minutes))
     await dlg.getByRole('button', { name: 'Apartar' }).click()
     await expect(dlg.getByText('Apartados (3)')).toBeVisible()
     await expect(dlg.getByText('Rechazados por ocupados (0)')).toBeVisible()
@@ -158,6 +160,9 @@ test.describe('admin', () => {
     // Importar CSV: vista previa con errores por línea, luego resumen. El número ya ocupado (nums[0]) se rechaza, no se reemplaza.
     await page.getByRole('button', { name: 'Importar CSV' }).click()
     const imp = page.getByRole('dialog', { name: 'Importar CSV' })
+    await expect(imp.getByTestId('unpaid-expiry')).toHaveText(
+      `${unpaidExpiryText(raffle.reservation_minutes)} Las filas con pagado = sí quedan pagadas al importar.`,
+    )
     await imp.getByLabel('Archivo CSV').setInputFiles({
       name: 'boletos.csv',
       mimeType: 'text/csv',

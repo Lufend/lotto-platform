@@ -21,15 +21,17 @@ export type Dashboard = {
 }
 
 /**
- * Rifas del cliente visibles para el miembro (RLS), con las no publicadas incluidas,
+ * Rifas del cliente `tenantId` (filtro explícito: un usuario con membresía en varios clientes o un
+ * superadmin ve por RLS rifas de otros clientes), con las no publicadas incluidas,
  * en el mismo orden que el sitio público (sorteo más reciente primero, sin fecha al final).
  * `null` si la lectura falla (ya registrado).
  */
-export async function listPanelRaffles(): Promise<PanelRaffle[] | null> {
+export async function listPanelRaffles(tenantId: string): Promise<PanelRaffle[] | null> {
   const supabase = await createServerSupabase()
   const { data, error } = await supabase
     .from('raffles')
     .select('id, code, name, is_active, date_mode, draw_date, is_ready_for_sale')
+    .eq('tenant_id', tenantId)
     .order('draw_date', { ascending: false, nullsFirst: false })
   if (error) {
     logApiError('admin_raffles', error)

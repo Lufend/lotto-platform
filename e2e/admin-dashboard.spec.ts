@@ -121,6 +121,32 @@ test.describe('admin', () => {
     await expect(page.getByRole('heading', { level: 2, name: /D100K/ })).toBeVisible()
     await expect(nav.getByRole('link', { name: /D100K/ })).toHaveAttribute('aria-current', 'page')
   })
+
+  test('nunca lista rifas de otro cliente aunque el usuario sea admin de ambos', async ({ page }) => {
+    // Segundo cliente con una rifa y el mismo usuario admin como miembro (por RLS la vería sin el filtro).
+    const slug = `e2eotro${randomUUID().replace(/-/g, '').slice(0, 10)}`
+    const code = `OT${randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`
+    const [t] = await sql`insert into tenants(slug, name) values (${slug}, 'Otro cliente E2E') returning id`
+    try {
+      await sql`insert into raffles(tenant_id, code, name, title, total_tickets, digits, start_from, date_mode,
+          is_active, is_ready_for_sale, opportunity_type, reservation_minutes)
+        values (${t.id}, ${code}, ${code}, 'Rifa de otro cliente', 100, 3, 1, 'SOLD_OUT', true, true, 'direct', 60)`
+      const [u] = await sql`select id from auth.users where email = ${credentials('admin').email}`
+      await sql`insert into members(user_id, tenant_id, role) values (${u.id}, ${t.id}, 'admin')`
+
+      await page.goto('/admin')
+      const nav = page.getByRole('navigation', { name: 'Rifa' })
+      await expect(nav.getByRole('link', { name: /D001/ })).toBeVisible()
+      await expect(nav.getByRole('link', { name: new RegExp(code) })).toHaveCount(0)
+      await expect(page.getByText(code)).toHaveCount(0)
+      // Ni pidiéndola por código: cae en una rifa del cliente actual.
+      await page.goto(`/admin?rifa=${code}`)
+      await expect(page.getByRole('heading', { name: 'Inicio', level: 1 })).toBeVisible()
+      await expect(page.getByText(code)).toHaveCount(0)
+    } finally {
+      await sql`delete from tenants where id = ${t.id}`
+    }
+  })
 })
 
 test.describe('vendedor', () => {

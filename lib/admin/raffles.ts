@@ -56,6 +56,7 @@ export async function listTenantRaffles(tenantId: string): Promise<RaffleListRow
       const { count, error: e } = await supabase
         .from('tickets')
         .select('number', { count: 'exact', head: true })
+        .eq('tenant_id', tenantId)
         .eq('raffle_id', r.id)
         .eq('status', 'paid')
       if (e) {
@@ -88,17 +89,17 @@ export async function tenantTimeZone(tenantId: string): Promise<string> {
 }
 
 /** true si la rifa ya tiene algún boleto (apartado, en revisión o pagado). */
-export async function raffleHasTickets(raffleId: string): Promise<boolean> {
+export async function raffleHasTickets(tenantId: string, raffleId: string): Promise<boolean> {
   const supabase = await createServerSupabase()
-  const { data, error } = await supabase.from('tickets').select('number').eq('raffle_id', raffleId).limit(1)
+  const { data, error } = await supabase.from('tickets').select('number').eq('tenant_id', tenantId).eq('raffle_id', raffleId).limit(1)
   if (error) throw new Error(`No se pudieron leer los boletos: ${error.code ?? 'error'}`)
   return (data ?? []).length > 0
 }
 
 /** Ids de vendedores asignados a la rifa. */
-export async function raffleSellerIds(raffleId: string): Promise<string[]> {
+export async function raffleSellerIds(tenantId: string, raffleId: string): Promise<string[]> {
   const supabase = await createServerSupabase()
-  const { data, error } = await supabase.from('raffle_sellers').select('seller_id').eq('raffle_id', raffleId)
+  const { data, error } = await supabase.from('raffle_sellers').select('seller_id').eq('tenant_id', tenantId).eq('raffle_id', raffleId)
   if (error) throw new Error(`No se pudieron leer los vendedores de la rifa: ${error.code ?? 'error'}`)
   return (data ?? []).map((r) => r.seller_id as string)
 }
@@ -118,10 +119,10 @@ export async function loadRaffleEditor(tenantId: string, raffleId: string): Prom
   const row = data as unknown as Record<string, unknown>
 
   const [pk, sellerIds, sellers, hasTickets, timeZone] = await Promise.all([
-    supabase.from('raffle_price_packages').select('qty, total').eq('raffle_id', raffleId).order('qty'),
-    raffleSellerIds(raffleId),
+    supabase.from('raffle_price_packages').select('qty, total').eq('tenant_id', tenantId).eq('raffle_id', raffleId).order('qty'),
+    raffleSellerIds(tenantId, raffleId),
     listTenantSellers(tenantId),
-    raffleHasTickets(raffleId),
+    raffleHasTickets(tenantId, raffleId),
     tenantTimeZone(tenantId),
   ])
   if (pk.error) throw new Error(`No se pudieron leer los paquetes: ${pk.error.code ?? 'error'}`)

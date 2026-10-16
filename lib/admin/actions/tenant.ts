@@ -15,6 +15,7 @@ import {
 import { tenantSettingsWriteSchema } from '@/lib/tenant-settings'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
+import { cleanPrivacyHtml } from '@/lib/admin/html-save'
 
 export type TenantSaveResult = { ok: true } | { ok: false; error: string; fieldErrors?: Record<string, string> }
 
@@ -65,6 +66,8 @@ export async function saveContent(input: unknown): Promise<TenantSaveResult> {
   return saveSection('content', contentSchema, input, (d) => ({
     ...d,
     faq: (d.faq as { q: string; a: string }[]).map(({ q, a }) => ({ q: q.trim(), a: a.trim() })),
+    // Mismo saneador que la página pública; solo si la sección trae la clave.
+    ...('privacy_notice_html' in d ? { privacy_notice_html: cleanPrivacyHtml(d.privacy_notice_html as string | null) } : {}),
   }))
 }
 

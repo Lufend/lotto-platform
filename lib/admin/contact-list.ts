@@ -47,7 +47,7 @@ export type ContactRow = {
 }
 
 export type HistoryTicket = { number: number; sign: number; status: 'reserved' | 'in_review' | 'paid'; reservedAt: string; paidAt: string | null }
-export type HistoryProof = { id: string; status: 'pending' | 'approved' | 'rejected'; rejectReason: string | null; createdAt: string }
+export type HistoryProof = { id: string; status: 'pending' | 'approved' | 'rejected' | 'closed'; rejectReason: string | null; createdAt: string }
 export type HistoryRaffle = {
   raffleId: string
   code: string

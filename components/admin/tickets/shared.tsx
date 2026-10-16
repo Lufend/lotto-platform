@@ -7,7 +7,7 @@ import { signName } from '@/lib/domain/signs'
 import { STATUS_LABEL, type TicketStatus } from '@/lib/admin/ticket-list'
 import type { TicketsRaffle } from '@/lib/admin/tickets'
 
-export type RaffleInfo = Pick<TicketsRaffle, 'id' | 'code' | 'name' | 'digits' | 'start_from' | 'total_tickets' | 'is_sign' | 'max_per_reservation'>
+export type RaffleInfo = Pick<TicketsRaffle, 'id' | 'code' | 'name' | 'digits' | 'start_from' | 'total_tickets' | 'is_sign' | 'max_per_reservation' | 'reservation_minutes'>
 
 export const SELECT_CLASS =
   'h-9 w-full rounded-lg border border-input bg-white px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50'

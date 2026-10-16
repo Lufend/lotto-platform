@@ -15,10 +15,11 @@ export type TicketsRaffle = {
   is_ready_for_sale: boolean
   date_mode: 'DATE' | 'SOLD_OUT'
   draw_date: string | null
+  reservation_minutes: number | null
 }
 
 const COLUMNS =
-  'id, code, name, digits, start_from, total_tickets, is_sign, max_per_reservation, is_active, is_ready_for_sale, date_mode, draw_date'
+  'id, code, name, digits, start_from, total_tickets, is_sign, max_per_reservation, is_active, is_ready_for_sale, date_mode, draw_date, reservation_minutes'
 
 function toRaffle(r: Record<string, unknown>): TicketsRaffle {
   return {
@@ -27,6 +28,7 @@ function toRaffle(r: Record<string, unknown>): TicketsRaffle {
     start_from: Number(r.start_from),
     total_tickets: Number(r.total_tickets),
     max_per_reservation: Number(r.max_per_reservation),
+    reservation_minutes: r.reservation_minutes == null ? null : Number(r.reservation_minutes),
   }
 }
 
@@ -70,6 +72,29 @@ export async function listTickets(raffleId: string, filters: TicketFilters, offs
 }
 
 type SessionClient = Awaited<ReturnType<typeof createServerSupabase>>
+
+/**
+ * Una página de la exportación (`admin_export_tickets`): boletos después de `after` en orden
+ * (number, sign), sin conteo. `after` null = primera página.
+ */
+export async function fetchExportPage(
+  supabase: SessionClient,
+  raffleId: string,
+  filters: TicketFilters,
+  after: { number: number; sign: number } | null,
+  limit: number,
+): Promise<TicketItem[]> {
+  const { data, error } = await supabase.rpc('admin_export_tickets', {
+    p_raffle_id: raffleId,
+    p_filters: rpcFilters(filters),
+    p_after_number: after?.number ?? null,
+    p_after_sign: after?.sign ?? null,
+    p_limit: limit,
+  })
+  if (error) throw Object.assign(new Error('admin_export_tickets'), { code: error.code, message: error.message })
+  const d = (data ?? {}) as { items?: TicketItem[] }
+  return (d.items ?? []).map((t) => ({ ...t, number: Number(t.number), sign: Number(t.sign) }))
+}
 
 export async function fetchTicketPage(
   supabase: SessionClient,

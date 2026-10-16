@@ -121,7 +121,6 @@ test('apartar 2 → Apartados + cuentas y cargador en la ventana (sin WhatsApp);
 })
 
 test('doble clic en APARTAR envía un solo POST; al cerrar se limpia la selección', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   await page.clock.install()
   const [a] = await freeNumbers(1)
   await page.goto('/D001-lista')
@@ -149,7 +148,6 @@ test('doble clic en APARTAR envía un solo POST; al cerrar se limpia la selecci�
 })
 
 test('número tomado entre la selección y el envío → Reemplazados', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   const [a, b] = await freeNumbers(2)
   await page.goto('/D001-lista')
   await select(page, a)
@@ -177,7 +175,6 @@ test('número tomado entre la selección y el envío → Reemplazados', async ({
 })
 
 test('error del servidor: muestra el mensaje y el reintento usa la misma llave', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   const keys: string[] = []
   await page.route('**/api/reserve', async (route) => {
     keys.push((route.request().postDataJSON() as { idempotencyKey: string }).idempotencyKey)
@@ -234,7 +231,6 @@ test('Escape cierra y devuelve el foco a APARTAR; el botón de WhatsApp se ocult
 })
 
 test('si el navegador cierra el diálogo durante el envío se reabre y muestra el resultado', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
   await page.route('**/api/reserve', async (route) => {
