@@ -77,9 +77,13 @@ async function fillForm(page: Page) {
   await d.getByLabel('Estado').selectOption('TAMAULIPAS')
 }
 
-test('apartar 2 → Apartados + ENVIAR POR WHATSAPP; al volver muestra los apartados sin pagar', async ({ page }) => {
+test('apartar 2 → Apartados + cuentas y cargador en la ventana (sin WhatsApp); al volver muestra los apartados sin pagar', async ({ page }) => {
   test.setTimeout(60_000)
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
+  let waHits = 0
+  await page.route('https://api.whatsapp.com/**', (r) => {
+    waHits++
+    return r.fulfill({ body: 'ok' })
+  })
   const [a, b, c] = await freeNumbers(3)
   await page.goto('/D001-lista')
   await select(page, a)
@@ -92,10 +96,18 @@ test('apartar 2 → Apartados + ENVIAR POR WHATSAPP; al volver muestra los apart
   await expect(ok.getByText(fmt(a), { exact: true })).toBeVisible()
   await expect(ok.getByText(fmt(b), { exact: true })).toBeVisible()
   await expect(dialog(page).getByText('2 BOLETOS POR $118')).toBeVisible()
-  const wa = dialog(page).getByRole('link', { name: 'ENVIAR POR WHATSAPP' })
-  await expect(wa).toHaveAttribute('href', /api\.whatsapp\.com\/send\?phone=52189900000/)
-  // Redirección automática a WhatsApp (interceptada) a los 1.5 s.
-  await page.waitForURL(/api\.whatsapp\.com\/send\?phone=52189900000/)
+  const pay = dialog(page).getByRole('region', { name: 'Paga y sube tu comprobante' })
+  await expect(pay).toBeVisible()
+  await expect(pay.getByText(/^Tienes .+ para subir tu comprobante\.$/)).toBeVisible()
+  await expect(pay.getByRole('button', { name: /^Copiar / }).first()).toBeVisible()
+  await expect(pay.getByRole('region', { name: 'Subir comprobante de pago' })).toBeVisible()
+  await expect(dialog(page).getByRole('link', { name: /WHATSAPP/i })).toHaveCount(0)
+  // Sin redirección automática: la ventana sigue abierta en la lista.
+  await page.waitForTimeout(2_000)
+  await expect(dialog(page)).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/D001-lista')
+  expect(waHits).toBe(0)
+  await dialog(page).getByRole('button', { name: 'Cerrar' }).click()
 
   // Reabrir con el mismo teléfono: autollenado y aviso de apartados sin pagar.
   await page.goto('/D001-lista')
@@ -109,7 +121,6 @@ test('apartar 2 → Apartados + ENVIAR POR WHATSAPP; al volver muestra los apart
 })
 
 test('doble clic en APARTAR envía un solo POST; al cerrar se limpia la selección', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   await page.clock.install()
   const [a] = await freeNumbers(1)
   await page.goto('/D001-lista')
@@ -137,7 +148,6 @@ test('doble clic en APARTAR envía un solo POST; al cerrar se limpia la selecci�
 })
 
 test('número tomado entre la selección y el envío → Reemplazados', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   const [a, b] = await freeNumbers(2)
   await page.goto('/D001-lista')
   await select(page, a)
@@ -165,7 +175,6 @@ test('número tomado entre la selección y el envío → Reemplazados', async ({
 })
 
 test('error del servidor: muestra el mensaje y el reintento usa la misma llave', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   const keys: string[] = []
   await page.route('**/api/reserve', async (route) => {
     keys.push((route.request().postDataJSON() as { idempotencyKey: string }).idempotencyKey)
@@ -222,7 +231,6 @@ test('Escape cierra y devuelve el foco a APARTAR; el botón de WhatsApp se ocult
 })
 
 test('si el navegador cierra el diálogo durante el envío se reabre y muestra el resultado', async ({ page }) => {
-  await page.route('https://api.whatsapp.com/**', (r) => r.fulfill({ body: 'ok' }))
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
   await page.route('**/api/reserve', async (route) => {
@@ -244,7 +252,7 @@ test('si el navegador cierra el diálogo durante el envío se reabre y muestra e
   await expect(dialog(page).getByRole('region', { name: 'Apartados' }).getByText(fmt(a), { exact: true })).toBeVisible()
 })
 
-test('cerrar (incluso por el navegador) tras el resultado cancela la redirección a WhatsApp', async ({ page }) => {
+test('cerrar (incluso por el navegador) tras el resultado limpia la selección y no navega', async ({ page }) => {
   let waHits = 0
   await page.route('https://api.whatsapp.com/**', (r) => {
     waHits++
@@ -258,8 +266,8 @@ test('cerrar (incluso por el navegador) tras el resultado cancela la redirecció
   await fillForm(page)
   await page.clock.pauseAt(Date.now() + 100)
   await dialog(page).getByRole('button', { name: 'APARTAR' }).click()
-  await expect(dialog(page).getByRole('link', { name: 'ENVIAR POR WHATSAPP' })).toBeVisible()
-  // Cierre nativo (fuera de React): debe sincronizar estado, scroll y temporizador.
+  await expect(dialog(page).getByRole('region', { name: 'Paga y sube tu comprobante' })).toBeVisible()
+  // Cierre nativo (fuera de React): debe sincronizar estado y scroll.
   await page.evaluate(() => document.querySelector('dialog')!.close())
   await expect(dialog(page)).toHaveCount(0)
   await expect(bar(page)).toHaveCount(0)

@@ -552,3 +552,14 @@ Todos los mensajes al usuario en español, accionables.
 - **Dependencia de WhatsApp:** el flujo de cierre de venta ocurre fuera de la
   plataforma, igual que el original; los datos del apartado ya quedan guardados
   antes de abrir WhatsApp.
+
+
+---
+
+## 13. Cambio de producto (2026-10-15): pago por plataforma, sin mensajes de WhatsApp
+
+- Ya no se envían mensajes de WhatsApp de apartado ni de pago confirmado (se retiran plantillas `reservation`/`payment_confirmed` del panel; la opción `after_reserve` queda sin uso).
+- Tras apartar, el cliente ve en la misma pantalla sus boletos, el total, las cuentas de pago y el formulario para subir su comprobante.
+- El equipo aprueba o **rechaza con motivo**; el motivo se muestra al cliente en el verificador con el cargador para reenviar.
+- Tras un rechazo los boletos quedan apartados **sin límite** de tiempo (solo el administrador los libera). El plazo inicial de apartado aplica mientras no exista comprobante.
+- Se conservan el botón flotante de WhatsApp y el enlace "¿Dudas? Escríbenos" solo para preguntas.

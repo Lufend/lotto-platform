@@ -8,7 +8,7 @@ import path from 'node:path'
  * archivo-candado local (no con un candado de BD: el pooler de sesión puede retenerlo si el proceso muere).
  * Un candado cuyo proceso ya no existe se considera abandonado y se reemplaza.
  */
-const lockPath = (phone: string) => path.join(tmpdir(), `lotto-e2e-phone-${phone}.lock`)
+const lockPath = (name: string) => path.join(tmpdir(), `lotto-e2e-${name}.lock`)
 
 function alive(pid: number): boolean {
   try {
@@ -19,8 +19,12 @@ function alive(pid: number): boolean {
   }
 }
 
-export async function lockTestPhone(phone: string, timeoutMs = 170_000): Promise<void> {
-  const file = lockPath(phone)
+/**
+ * Candado genérico entre archivos de specs (mismo mecanismo): p. ej. 'demo-theme' serializa
+ * smoke.spec (espera el color #CB3C35) con admin-settings.spec (lo cambia y lo restaura).
+ */
+export async function lockResource(name: string, timeoutMs = 170_000): Promise<void> {
+  const file = lockPath(name)
   const deadline = Date.now() + timeoutMs
   for (;;) {
     try {
@@ -43,14 +47,17 @@ export async function lockTestPhone(phone: string, timeoutMs = 170_000): Promise
       } catch {}
       continue
     }
-    if (Date.now() > deadline) throw new Error(`Tiempo agotado esperando el teléfono de prueba ${phone}`)
+    if (Date.now() > deadline) throw new Error(`Tiempo agotado esperando el candado de prueba ${name}`)
     await new Promise((r) => setTimeout(r, 250))
   }
 }
 
-export function unlockTestPhone(phone: string): void {
-  const file = lockPath(phone)
+export function unlockResource(name: string): void {
+  const file = lockPath(name)
   try {
     if (Number(readFileSync(file, 'utf8')) === process.pid) unlinkSync(file)
   } catch {}
 }
+
+export const lockTestPhone = (phone: string, timeoutMs?: number) => lockResource(`phone-${phone}`, timeoutMs)
+export const unlockTestPhone = (phone: string) => unlockResource(`phone-${phone}`)

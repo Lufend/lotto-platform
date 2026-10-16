@@ -73,7 +73,8 @@ describe('esquema principal', () => {
     const t = await createTenant()
     try {
       await sql`insert into members(user_id, tenant_id, role) values (${u.id}, ${t.tenantId}, 'admin')`
-      await expect(sql`insert into members(user_id, tenant_id, role) values (${u.id}, ${t.tenantId}, 'seller')`)
+      const [s] = await sql`select id from sellers where tenant_id = ${t.tenantId} limit 1`
+      await expect(sql`insert into members(user_id, tenant_id, role, seller_id) values (${u.id}, ${t.tenantId}, 'seller', ${s.id})`)
         .rejects.toThrow(/duplicate key/)
       await sql`insert into members(user_id, tenant_id, role) values (${u.id}, null, 'superadmin')`
       await expect(sql`insert into members(user_id, tenant_id, role) values (${u.id}, null, 'superadmin')`)

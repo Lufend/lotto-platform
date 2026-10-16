@@ -5,7 +5,15 @@ afterAll(async () => {
   await sql.end()
 })
 
-const ALLOW = ['auth_role', 'auth_seller_id']
+const ADMIN_FNS = [
+  'admin_mark_paid', 'admin_release', 'admin_reassign', 'admin_comment', 'admin_manual_reserve',
+  'admin_review_proof', 'admin_dashboard', 'admin_list_tickets', 'admin_list_proofs',
+  'admin_upsert_raffle', 'admin_update_tenant', 'admin_upsert_seller', 'admin_delete_seller',
+  'admin_set_raffle_sellers', 'admin_upsert_payment_account', 'admin_delete_payment_account',
+  'admin_upsert_cover', 'admin_delete_cover', 'admin_reorder', 'admin_update_contact', 'admin_set_contact_blocked',
+  'admin_export_tickets', 'admin_remove_member',
+]
+const ALLOW = ['auth_role', 'auth_seller_id', ...ADMIN_FNS]
 
 describe('privilegios de funciones', () => {
   test('funciones nuevas en public no son ejecutables por anon/authenticated', async () => {
@@ -36,5 +44,15 @@ describe('privilegios de funciones', () => {
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.filter((r) => r.anon).map((r) => r.proname)).toEqual([])
     expect(rows.filter((r) => r.auth && !ALLOW.includes(r.proname)).map((r) => r.proname)).toEqual([])
+  })
+
+  test('cada admin_* existe y authenticated puede ejecutarla (anon no)', async () => {
+    const rows = await sql`select p.proname,
+        has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as auth
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = any(${ADMIN_FNS})`
+    expect(rows.map((r) => r.proname).sort()).toEqual([...ADMIN_FNS].sort())
+    expect(rows.every((r) => r.auth && !r.anon)).toBe(true)
   })
 })

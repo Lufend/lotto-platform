@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { MESSAGES } from '@/lib/domain/messages'
 import { normalizePhone } from '@/lib/domain/phone'
+import { latestProofNotice, type ProofSummary } from '@/lib/domain/reserve-ui'
 import { ProofUploader } from './ProofUploader'
 import { TicketCard, type TicketFlags, type TicketItem, type TicketRaffle } from './TicketCard'
 
 type Query = { kind: 'phone' | 'number'; q: string }
-type Page = { items: TicketItem[]; next_cursor: number | null }
+type Page = { items: TicketItem[]; next_cursor: number | null; proofs: ProofSummary[] }
 type Fetched = { ok: true; page: Page } | { ok: false; message: string }
 
 /** Teléfono (10 dígitos, acepta +52) → búsqueda por teléfono; solo dígitos → número; otro → inválido. */
@@ -31,7 +32,7 @@ async function fetchTickets(raffleId: string, q: string, cursor: number | null):
     })
     const body = (await res.json().catch(() => ({}))) as Partial<Page> & { message?: unknown }
     if (!res.ok) return { ok: false, message: typeof body.message === 'string' ? body.message : MESSAGES.internal }
-    return { ok: true, page: { items: body.items ?? [], next_cursor: body.next_cursor ?? null } }
+    return { ok: true, page: { items: body.items ?? [], next_cursor: body.next_cursor ?? null, proofs: body.proofs ?? [] } }
   } catch {
     return { ok: false, message: 'Sin conexión, intenta de nuevo.' }
   }
@@ -39,12 +40,16 @@ async function fetchTickets(raffleId: string, q: string, cursor: number | null):
 
 type Props = { raffle: TicketRaffle; flags: TicketFlags; initialQuery: string }
 
-/** Verificador: busca boletos por teléfono o número, pagina con "VER MÁS" y permite subir comprobante. */
+/**
+ * Verificador: busca boletos por teléfono o número, pagina con "VER MÁS" y permite subir comprobante.
+ * Por teléfono muestra el estado del comprobante más reciente (rechazado con motivo, o en revisión).
+ */
 export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
   const [input, setInput] = useState(initialQuery)
   const [query, setQuery] = useState<Query | null>(null)
   const [items, setItems] = useState<TicketItem[] | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
+  const [proofs, setProofs] = useState<ProofSummary[]>([])
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -69,9 +74,11 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
       if (r.ok) {
         setItems(r.page.items)
         setCursor(r.page.next_cursor)
+        setProofs(q.kind === 'phone' ? r.page.proofs : [])
       } else {
         setItems(null)
         setCursor(null)
+        setProofs([])
         setError(r.message)
       }
     },
@@ -87,6 +94,7 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
         setLoading(false)
         setItems(null)
         setQuery(null)
+        setProofs([])
         setError(MESSAGES.invalid_input)
         return
       }
@@ -125,8 +133,11 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
     submit(input)
   }
 
-  const showUploader =
-    query?.kind === 'phone' && flags.proofUploadEnabled && !!items?.some((t) => t.status === 'reserved')
+  const hasReserved = !!items?.some((t) => t.status === 'reserved')
+  const latest = query?.kind === 'phone' && !loading ? latestProofNotice(proofs) : null
+  // El aviso de rechazo solo tiene sentido si quedan boletos apartados a los que subir un comprobante nuevo.
+  const proofNotice = latest?.kind === 'rejected' && !hasReserved ? null : latest
+  const showUploader = query?.kind === 'phone' && flags.proofUploadEnabled && hasReserved
 
   return (
     <div className="flex flex-col gap-4">
@@ -169,6 +180,17 @@ export function VerifierSearch({ raffle, flags, initialQuery }: Props) {
       {notice ? (
         <p role="status" className="rounded-xl bg-green-100 px-3 py-2 text-center text-sm font-semibold text-green-900">
           {notice}
+        </p>
+      ) : null}
+
+      {proofNotice?.kind === 'rejected' ? (
+        <p role="alert" className="rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-900">
+          Tu comprobante fue rechazado: {proofNotice.reason}. Sube uno nuevo para confirmar tu participación.
+        </p>
+      ) : null}
+      {proofNotice?.kind === 'pending' ? (
+        <p role="status" className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+          Tu comprobante está en revisión.
         </p>
       ) : null}
 

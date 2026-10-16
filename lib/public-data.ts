@@ -50,7 +50,6 @@ export type PaymentAccount = {
 
 export type TenantConfig = {
   settings: TenantSettings
-  templates: { reservation?: string; payment_confirmed?: string; reminder?: string }
 }
 
 const RAFFLE_COLUMNS =
@@ -60,20 +59,15 @@ function fail(what: string, message: string): never {
   throw new Error(`No se pudo cargar ${what}: ${message}`)
 }
 
-/** Settings (con defaults) y plantillas del cliente. Usa service role: `tenants` no es público. */
+/** Settings (con defaults) del cliente. Usa service role: `tenants` no es público. */
 async function getTenantConfigImpl(tenantId: string): Promise<TenantConfig> {
   const { data, error } = await createServiceClient()
     .from('tenants')
-    .select('settings, templates')
+    .select('settings')
     .eq('id', tenantId)
     .maybeSingle()
   if (error) fail('la configuración', error.message)
-  const tpl = (data?.templates ?? {}) as Record<string, unknown>
-  const templates: TenantConfig['templates'] = {}
-  for (const k of ['reservation', 'payment_confirmed', 'reminder'] as const) {
-    if (typeof tpl[k] === 'string') templates[k] = tpl[k]
-  }
-  return { settings: parseSettings(data?.settings), templates }
+  return { settings: parseSettings(data?.settings) }
 }
 
 /** Rifas visibles del cliente, la de sorteo más reciente primero (sin fecha al final). */
@@ -169,8 +163,26 @@ async function getRotationSellersImpl(tenantId: string, raffleId: string | null)
   return ((data ?? []) as Row[]).sort(byOrder).map(({ name, phone }) => ({ name, phone }))
 }
 
+/**
+ * Minutos de apartado de la rifa (plazo para pagar; null = sin vencimiento). No está en la vista pública:
+ * se lee con service role, filtrado por tenant.
+ */
+async function getReservationMinutesImpl(tenantId: string, raffleId: string): Promise<number | null> {
+  const { data, error } = await createServiceClient()
+    .from('raffles')
+    .select('reservation_minutes')
+    .eq('id', raffleId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+  if (error) fail('la rifa', error.message)
+  const v = (data as { reservation_minutes: number | null } | null)?.reservation_minutes
+  return typeof v === 'number' ? v : null
+}
+
+export type RaffleOpenness = Pick<PublicRaffle, 'is_active' | 'date_mode' | 'draw_date'>
+
 /** Rifa cerrada: inactiva, o con fecha de sorteo ya pasada cuando se cierra por fecha. */
-export function isRaffleClosed(r: PublicRaffle, now: Date = new Date()): boolean {
+export function isRaffleClosed(r: RaffleOpenness, now: Date = new Date()): boolean {
   if (!r.is_active) return true
   return r.date_mode === 'DATE' && r.draw_date !== null && new Date(r.draw_date) < now
 }
@@ -179,7 +191,7 @@ export function isRaffleClosed(r: PublicRaffle, now: Date = new Date()): boolean
  * Rifa "actual" para home y encabezado: la primera abierta en el orden de `listPublicRaffles`;
  * si todas están cerradas, la primera de la lista (o null si no hay rifas).
  */
-export function pickCurrentRaffle(raffles: PublicRaffle[], now: Date = new Date()): PublicRaffle | null {
+export function pickCurrentRaffle<T extends RaffleOpenness>(raffles: T[], now: Date = new Date()): T | null {
   return raffles.find((r) => !isRaffleClosed(r, now)) ?? raffles[0] ?? null
 }
 
@@ -192,3 +204,4 @@ export const getPricePackages = cache(getPricePackagesImpl)
 export const getCovers = cache(getCoversImpl)
 export const getPaymentAccounts = cache(getPaymentAccountsImpl)
 export const getRotationSellers = cache(getRotationSellersImpl)
+export const getReservationMinutes = cache(getReservationMinutesImpl)

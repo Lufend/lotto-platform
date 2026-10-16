@@ -18,7 +18,7 @@ async function time(name: string, fn: () => Promise<unknown>, runs = 3) {
 }
 
 async function fill(tenantId: string, raffleId: string, start: number, total: number, count: number) {
-  const [c] = await sql`insert into contacts(tenant_id, phone) values (${tenantId}, ${'899' + Math.floor(Math.random() * 1e7)}) returning id`
+  const [c] = await sql`insert into contacts(tenant_id, phone) values (${tenantId}, ${'899' + String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}) returning id`
   const [r] = await sql`insert into reservations(tenant_id, raffle_id, contact_id, idempotency_key)
     values (${tenantId}, ${raffleId}, ${c.id}, ${randomUUID()}) returning id`
   // permutación pseudoaleatoria distinta: (i * coprimo) mod total, en lotes para no exceder statement_timeout

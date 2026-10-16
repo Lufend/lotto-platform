@@ -4,6 +4,7 @@ import { fail, failRpc, json, resolveRaffle } from '@/lib/api/read-common'
 import { normalizePhone } from '@/lib/domain/phone'
 import { tenantIdFrom } from '@/lib/request'
 import { createServiceClient } from '@/lib/supabase/service'
+import { MIME_EXT, magicMatches } from '@/lib/files/magic'
 
 // Límite de cuerpo de Vercel (~4.5 MB): comprobantes de hasta 4 MB.
 export const MAX_PROOF_BYTES = 4 * 1024 * 1024
@@ -11,30 +12,7 @@ const MAX_BYTES = MAX_PROOF_BYTES
 const MULTIPART_OVERHEAD = 1024 * 1024
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const EXT: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'application/pdf': 'pdf',
-}
-
-const startsWith = (b: Uint8Array, sig: number[], at = 0) => sig.every((v, i) => b[at + i] === v)
-
-/** Verifica los primeros bytes contra el tipo declarado (evita archivos renombrados). */
-function magicMatches(mime: string, b: Uint8Array): boolean {
-  switch (mime) {
-    case 'image/jpeg':
-      return startsWith(b, [0xff, 0xd8, 0xff])
-    case 'image/png':
-      return startsWith(b, [0x89, 0x50, 0x4e, 0x47])
-    case 'image/webp':
-      return startsWith(b, [0x52, 0x49, 0x46, 0x46]) && startsWith(b, [0x57, 0x45, 0x42, 0x50], 8)
-    case 'application/pdf':
-      return startsWith(b, [0x25, 0x50, 0x44, 0x46])
-    default:
-      return false
-  }
-}
+const EXT: Partial<Record<string, string>> = MIME_EXT
 
 /** POST /api/proofs — multipart {raffleId, phone, file}: sube el comprobante y llama `attach_proof`. */
 export async function handleProof(req: Request): Promise<Response> {

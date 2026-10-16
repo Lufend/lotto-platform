@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { errorResponse, logApiError, rpcErrorCode } from '../errors'
+import { MESSAGES, errorResponse, logApiError, rpcErrorCode, rpcFieldError } from '../errors'
 
 test('rpcErrorCode', () => {
   expect(rpcErrorCode({ message: 'closed' })).toBe('closed')
@@ -31,4 +31,24 @@ test('logApiError: solo código y mensaje, nunca otros campos', () => {
   logApiError('proofs', new Error('falló'))
   expect(spy).toHaveBeenLastCalledWith('[api/proofs]', { code: undefined, message: 'falló' })
   spy.mockRestore()
+})
+
+test('rpcFieldError: código conocido y campo de DETAIL solo en invalid_input', () => {
+  expect(rpcFieldError({ message: 'invalid_input', details: 'code' })).toEqual({ code: 'invalid_input', field: 'code' })
+  expect(rpcFieldError({ message: 'invalid_input', details: ' packages ' })).toEqual({ code: 'invalid_input', field: 'packages' })
+  expect(rpcFieldError({ message: 'invalid_input', details: '' })).toEqual({ code: 'invalid_input', field: null })
+  expect(rpcFieldError({ message: 'invalid_input', details: null })).toEqual({ code: 'invalid_input', field: null })
+  expect(rpcFieldError({ message: 'raffle_has_tickets', details: null })).toEqual({ code: 'raffle_has_tickets', field: null })
+  expect(rpcFieldError({ message: 'forbidden', details: 'x' })).toEqual({ code: 'forbidden', field: null })
+  expect(rpcFieldError({ message: 'duplicate key value', details: 'Key (id)=(…)' })).toEqual({ code: 'internal', field: null })
+  expect(rpcFieldError(null)).toEqual({ code: 'internal', field: null })
+})
+
+test('mensajes del panel', () => {
+  expect(MESSAGES.raffle_has_tickets).toBe('No se puede cambiar: la rifa ya tiene boletos.')
+  expect(MESSAGES.forbidden).toBe('No tienes permiso para hacer esto.')
+  expect(errorResponse('forbidden').status).toBe(403)
+  expect(MESSAGES.ticket_paid).toBe('Hay boletos pagados en la selección; no se pueden liberar.')
+  expect(rpcErrorCode({ message: 'ticket_paid' })).toBe('ticket_paid')
+  expect(errorResponse('ticket_paid').status).toBe(409)
 })

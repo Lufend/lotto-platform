@@ -52,7 +52,7 @@ insert into payment_accounts (tenant_id, type, bank, number, holder_name, clabe,
 select t.id, a.type, a.bank, a.number, a.holder_name, a.clabe, a.note, a.sort_order
 from t cross join (values
   ('card', 'BBVA', '4152 0000 0000 0001', 'Demo Rifas', null, 'Depósito en OXXO o transferencia', 1),
-  ('transfer', 'Banorte', null, 'Demo Rifas', '072000000000000001', 'Envía tu comprobante por WhatsApp', 2)
+  ('transfer', 'Banorte', null, 'Demo Rifas', '072000000000000001', 'Sube tu comprobante en la página', 2)
 ) as a(type, bank, number, holder_name, clabe, note, sort_order);
 
 -- Rifa grande D100K (100 000 boletos, 6 dígitos, muestra ocupados) con 20 000 boletos pagados
