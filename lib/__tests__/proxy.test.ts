@@ -156,3 +156,96 @@ test('redirect de Server Action (Host loopback + X-Forwarded-Host): resuelve el 
   expect(resolveTenant).toHaveBeenCalledWith({ kind: 'slug', slug: 'demo' })
   expect(forwarded(res, 'x-tenant-id')).toBe(REAL)
 })
+
+describe('dominio de plataforma', () => {
+  beforeEach(() => vi.stubEnv('PLATFORM_DOMAIN', 'panel.localhost'))
+  afterEach(() => vi.unstubAllEnvs())
+
+  const P = 'http://panel.localhost:3000'
+
+  test('/ → landing interna, sin x-tenant-id y sin resolver cliente ni sesión', async () => {
+    const res = await proxy(req(`${P}/`))
+    expect(new URL(res.headers.get('x-middleware-rewrite')!).pathname).toBe('/plataforma')
+    expect(forwarded(res, 'x-tenant-id')).toBeNull()
+    expect(resolveTenant).not.toHaveBeenCalled()
+    expect(refreshSession).not.toHaveBeenCalled()
+  })
+
+  test.each(['/admin', '/admin/login', '/D001', '/D001-lista', '/api/reserve', '/api/raffles/x/bitmap', '/pagos', '/plataforma', '/not-configured'])(
+    '%s → 404 (rewrite a una ruta inexistente)',
+    async (path) => {
+      const res = await proxy(req(`${P}${path}`))
+      expect(new URL(res.headers.get('x-middleware-rewrite')!).pathname).toBe('/no-encontrado/404')
+      expect(forwarded(res, 'x-tenant-id')).toBeNull()
+      expect(resolveTenant).not.toHaveBeenCalled()
+    },
+  )
+
+  test('archivos de public/ pasan sin x-tenant-id', async () => {
+    const res = await proxy(req(`${P}/file.svg`))
+    expect(res.headers.get('x-middleware-rewrite')).toBeNull()
+    expect(forwarded(res, 'x-tenant-id')).toBeNull()
+  })
+
+  test('sin sesión: GET /super/clientes?q=a → /super/login con next', async () => {
+    const apply = session(null)
+    const res = await proxy(req(`${P}/super/clientes?q=a`))
+    const loc = new URL(res.headers.get('location')!)
+    expect(loc.host).toBe('panel.localhost:3000')
+    expect(loc.pathname).toBe('/super/login')
+    expect(loc.searchParams.get('next')).toBe('/super/clientes?q=a')
+    expect(apply).toHaveBeenCalled()
+  })
+
+  test('sin sesión: GET /super → login sin next', async () => {
+    session(null)
+    const res = await proxy(req(`${P}/super`))
+    const loc = new URL(res.headers.get('location')!)
+    expect(loc.pathname + loc.search).toBe('/super/login')
+  })
+
+  test('sin sesión: /super/login y POST pasan; x-super-path propio, sin x-tenant-id', async () => {
+    session(null)
+    const login = await proxy(
+      new NextRequest(`${P}/super/login?e=sin-acceso`, { headers: { 'x-tenant-id': SPOOF, 'x-super-path': '/evil' } }),
+    )
+    expect(login.headers.get('location')).toBeNull()
+    expect(forwarded(login, 'x-super-path')).toBe('/super/login?e=sin-acceso')
+    expect(forwarded(login, 'x-tenant-id')).toBeNull()
+    const post = await proxy(new NextRequest(`${P}/super/clientes/nuevo`, { method: 'POST' }))
+    expect(post.headers.get('location')).toBeNull()
+  })
+
+  test('con sesión: /super pasa y copia cookies renovadas', async () => {
+    const apply = session('u1')
+    const res = await proxy(req(`${P}/super/clientes`))
+    expect(res.headers.get('location')).toBeNull()
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(forwarded(res, 'x-super-path')).toBe('/super/clientes')
+  })
+
+  test('redirect de Server Action (loopback + X-Forwarded-Host del dominio de plataforma)', async () => {
+    session('u1')
+    const r = new NextRequest('http://localhost:3000/super', {
+      headers: { host: 'localhost:3000', 'x-forwarded-host': 'panel.localhost:3000' },
+    })
+    const res = await proxy(r)
+    expect(resolveTenant).not.toHaveBeenCalled()
+    expect(forwarded(res, 'x-super-path')).toBe('/super')
+  })
+})
+
+describe('rutas de plataforma en un dominio de cliente', () => {
+  beforeEach(() => resolveTenant.mockResolvedValue({ id: REAL, status: 'active' }))
+
+  test.each(['/super', '/super/login', '/super/clientes', '/plataforma'])('%s → 404 sin tocar la sesión', async (path) => {
+    const res = await proxy(req(`http://demo.localhost:3000${path}`))
+    expect(new URL(res.headers.get('x-middleware-rewrite')!).pathname).toBe('/no-encontrado/404')
+    expect(refreshSession).not.toHaveBeenCalled()
+  })
+
+  test('x-super-path del navegador se elimina', async () => {
+    const res = await proxy(new NextRequest('http://demo.localhost:3000/', { headers: { 'x-super-path': '/super' } }))
+    expect(forwarded(res, 'x-super-path')).toBeNull()
+  })
+})

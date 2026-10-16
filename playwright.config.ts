@@ -1,7 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
 
 // `*.localhost` resuelve a 127.0.0.1 en Chromium. Requiere .env.local, el seed (`npm run db:seed`)
-// y los usuarios del panel (`npm run e2e:users`).
+// y los usuarios del panel (`npm run e2e:users`). Hosts: `demo.localhost` (cliente demo, baseURL),
+// `panel.localhost` (PLATFORM_DOMAIN: landing y /super, ver PLATFORM_URL en e2e/admin-helpers.ts) y
+// `<slug>.localhost` de los clientes que crea e2e/super.spec.ts.
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,

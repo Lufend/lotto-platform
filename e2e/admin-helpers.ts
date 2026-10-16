@@ -5,7 +5,7 @@ import { config } from 'dotenv'
 config({ path: '.env.test', quiet: true })
 
 /** Usuarios creados por `npm run e2e:users` (credenciales en .env.test; nunca se imprimen). */
-export type E2ERole = 'admin' | 'seller' | 'outsider'
+export type E2ERole = 'admin' | 'seller' | 'outsider' | 'super'
 
 export function credentials(role: E2ERole): { email: string; password: string } {
   const key = role.toUpperCase()
@@ -25,9 +25,12 @@ export function hasCredentials(role: E2ERole): boolean {
  * repitan el login: `test.use({ storageState: storageStatePath('admin') })`.
  * No usar en pruebas que cierran sesión: revocaría la sesión compartida.
  */
-export function storageStatePath(role: Exclude<E2ERole, 'outsider'>): string {
+export function storageStatePath(role: Exclude<E2ERole, 'outsider' | 'super'>): string {
   return path.join(__dirname, '.auth', `${role}.json`)
 }
+
+/** Dominio de plataforma en desarrollo (`PLATFORM_DOMAIN=panel.localhost`): landing y `/super`. */
+export const PLATFORM_URL = 'http://panel.localhost:3000'
 
 /** Llena y envía el formulario de login (no espera el destino). */
 export async function submitLogin(page: Page, email: string, password: string) {

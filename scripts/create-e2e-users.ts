@@ -3,8 +3,9 @@
  * - E2E_ADMIN_EMAIL  (admin del cliente demo)
  * - E2E_SELLER_EMAIL (vendedor ligado a "Vendedor 1")
  * - E2E_OUTSIDER_EMAIL (sin membresía en demo)
+ * - E2E_SUPER_EMAIL  (superadmin de la plataforma: membresía global `tenant_id is null`)
  * Usa el service role (Auth admin API) y SUPABASE_DB_URL. Las contraseñas existentes en .env.test se
- * conservan; solo se generan si faltan. Escribe las 6 variables en .env.test y .env.local.
+ * conservan; solo se generan si faltan. Escribe las 8 variables en .env.test y .env.local.
  * Nunca imprime contraseñas ni claves. Uso: npm run e2e:users (re-ejecutar tras `npm run db:seed`).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -18,11 +19,12 @@ const ROOT = path.resolve(__dirname, '..')
 const ENV_FILES = ['.env.test', '.env.local'].map((f) => path.join(ROOT, f))
 config({ path: ENV_FILES[0], quiet: true })
 
-type Kind = 'ADMIN' | 'SELLER' | 'OUTSIDER'
+type Kind = 'ADMIN' | 'SELLER' | 'OUTSIDER' | 'SUPER'
 const DEFAULT_EMAIL: Record<Kind, string> = {
   ADMIN: 'e2e-admin@demo.test',
   SELLER: 'e2e-seller@demo.test',
   OUTSIDER: 'e2e-outsider@demo.test',
+  SUPER: 'e2e-super@demo.test',
 }
 
 function need(name: string): string {
@@ -78,7 +80,7 @@ async function main() {
 
   const env: Record<string, string> = {}
   const ids = {} as Record<Kind, string>
-  for (const kind of ['ADMIN', 'SELLER', 'OUTSIDER'] as const) {
+  for (const kind of ['ADMIN', 'SELLER', 'OUTSIDER', 'SUPER'] as const) {
     const email = (process.env[`E2E_${kind}_EMAIL`] || DEFAULT_EMAIL[kind]).trim().toLowerCase()
     const password = process.env[`E2E_${kind}_PASSWORD`] || randomPassword()
     ids[kind] = await ensureUser(email, password)
@@ -97,10 +99,15 @@ async function main() {
     // Sin acceso a demo ni superadmin; tampoco membresías superadmin para los otros dos.
     await tx`delete from members where user_id = ${ids.OUTSIDER} and (tenant_id = ${tenant.id} or tenant_id is null)`
     await tx`delete from members where user_id in (${ids.ADMIN}, ${ids.SELLER}) and tenant_id is null`
+    // Superadmin de plataforma (modelo de 0001/0024: role 'superadmin' con tenant_id null), sin membresías de cliente.
+    await tx`
+      insert into members (user_id, tenant_id, role, seller_id) values (${ids.SUPER}, null, 'superadmin', null)
+      on conflict ${conflict} do nothing`
+    await tx`delete from members where user_id = ${ids.SUPER} and tenant_id is not null`
   })
 
   for (const file of ENV_FILES) upsertEnv(file, env)
-  console.log('Usuarios E2E listos (admin, seller, outsider). Credenciales guardadas en .env.test y .env.local.')
+  console.log('Usuarios E2E listos (admin, seller, outsider, super). Credenciales guardadas en .env.test y .env.local.')
 }
 
 main()

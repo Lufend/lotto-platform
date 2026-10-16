@@ -24,13 +24,25 @@ export function isOpenAdminPath(pathname: string): boolean {
  * Devuelve null si no es aceptable.
  */
 export function safeNext(next: string | null | undefined): string | null {
+  return safeNextWithin(next, isAdminPath, isOpenAdminPath)
+}
+
+/**
+ * `safeNext` genérico: `next` debe ser una ruta relativa al origen dentro del área (`isArea`) y no una
+ * de sus rutas abiertas (`isOpen`: login, aceptar…). Lo usan el panel y la plataforma (`/super`).
+ */
+export function safeNextWithin(
+  next: string | null | undefined,
+  isArea: (pathname: string) => boolean,
+  isOpen: (pathname: string) => boolean,
+): string | null {
   if (typeof next !== 'string' || next.length === 0 || next.length > 2048) return null
   if (/[\\\u0000-\u001f\u007f]/.test(next)) return null
   if (next.startsWith('//')) return null
   const pathname = next.split(/[?#]/, 1)[0]
-  if (!isAdminPath(pathname)) return null
+  if (!isArea(pathname)) return null
   if (pathname.includes('//') || pathname.split('/').some((s) => s === '..' || s === '.')) return null
-  if (isOpenAdminPath(pathname)) return null
+  if (isOpen(pathname)) return null
   // Debe resolverse a la misma ruta relativa al origen (sin cambio de host).
   try {
     const u = new URL(next, 'http://x.invalid')

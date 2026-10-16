@@ -3,6 +3,20 @@ import { hostToLookup, requestHost, TENANT_HEADER } from '@/lib/tenant'
 import { resolveTenant } from '@/lib/tenant-resolver'
 import { refreshSession } from '@/lib/supabase/proxy'
 import { ADMIN_PATH_HEADER, isAdminPath, isOpenAdminPath, loginUrl } from '@/lib/admin/paths'
+import {
+  isOpenSuperPath,
+  isPlatformOnlyPath,
+  isSuperPath,
+  PLATFORM_LANDING,
+  SUPER_PATH_HEADER,
+  superLoginUrl,
+} from '@/lib/super/paths'
+
+/**
+ * Destino de rewrite para responder 404 con la página `not-found` de la app: no coincide con ninguna
+ * ruta (dos segmentos: no la captura `app/(public)/[slug]`).
+ */
+const NOT_FOUND_REWRITE = '/no-encontrado/404'
 
 /**
  * Resolución del cliente por dominio (spec §2.1). Next 16: `proxy.ts` (antes `middleware.ts`).
@@ -10,14 +24,16 @@ import { ADMIN_PATH_HEADER, isAdminPath, isOpenAdminPath, loginUrl } from '@/lib
  * - Host desconocido → rewrite a `/not-configured`; cliente suspendido → `/not-configured?m=suspended`.
  * - Panel (`/admin/**`): refresca la sesión de Supabase (cookies) y, sin sesión, manda las
  *   navegaciones GET al login con `next`. La autorización real (membresía y rol) es `requireMember()`.
+ * - Dominio de plataforma (`PLATFORM_DOMAIN`): ver `platformProxy`. En dominios de cliente, las rutas
+ *   de la plataforma (`/super/**`, la landing interna) responden 404.
  */
 export async function proxy(request: NextRequest) {
   const host = requestHost(request.headers.get('host') ?? request.nextUrl.host, request.headers.get('x-forwarded-host'))
   const lookup = hostToLookup(host, request.nextUrl.searchParams, process.env.PLATFORM_DOMAIN ?? '')
 
-  // El dominio de plataforma (landing y /super) llega en planes posteriores; mientras tanto
-  // no tiene cliente asociado y se trata como sitio no configurado.
-  const tenant = lookup.kind === 'platform' ? null : await resolveTenant(lookup)
+  if (lookup.kind === 'platform') return platformProxy(request)
+
+  const tenant = await resolveTenant(lookup)
   if (!tenant || tenant.status === 'suspended') {
     const url = request.nextUrl.clone()
     url.pathname = '/not-configured'
@@ -26,6 +42,7 @@ export async function proxy(request: NextRequest) {
   }
 
   const { pathname, search } = request.nextUrl
+  if (isPlatformOnlyPath(pathname)) return rewriteNotFound(request, tenant.id)
   if (!isAdminPath(pathname)) {
     return NextResponse.next({ request: { headers: forwardHeaders(request, tenant.id) } })
   }
@@ -46,11 +63,57 @@ export async function proxy(request: NextRequest) {
   return session.apply(NextResponse.next({ request: { headers } }))
 }
 
-/** Headers para la app: nunca se confía en `x-tenant-id` / `x-admin-path` enviados por el navegador. */
+/**
+ * Dominio de plataforma: no hay cliente (nunca `x-tenant-id`).
+ * - `/` → landing (rewrite a `PLATFORM_LANDING`).
+ * - `/super/**`: refresca la sesión; sin sesión, las navegaciones GET (salvo `/super/login`) van a
+ *   `/super/login?next=`. La autorización real es `requireSuperadmin()`.
+ * - Archivos de `public/` (ruta con extensión, fuera de `/api` y `/admin`) pasan.
+ * - Todo lo demás (panel de cliente, páginas de rifa, APIs públicas, la landing por su ruta interna) → 404.
+ */
+async function platformProxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl
+  if (pathname === '/') {
+    const url = request.nextUrl.clone()
+    url.pathname = PLATFORM_LANDING
+    return NextResponse.rewrite(url, { request: { headers: forwardHeaders(request) } })
+  }
+  if (isSuperPath(pathname)) {
+    const session = await refreshSession(request)
+    const isNavigation = request.method === 'GET' || request.method === 'HEAD'
+    if (!session.userId && isNavigation && !isOpenSuperPath(pathname)) {
+      const url = request.nextUrl.clone()
+      const target = new URL(superLoginUrl(pathname + search), url)
+      url.pathname = target.pathname
+      url.search = target.search
+      return session.apply(NextResponse.redirect(url))
+    }
+    const headers = forwardHeaders(request)
+    headers.set(SUPER_PATH_HEADER, pathname + search)
+    return session.apply(NextResponse.next({ request: { headers } }))
+  }
+  if (isPublicFile(pathname)) return NextResponse.next({ request: { headers: forwardHeaders(request) } })
+  return rewriteNotFound(request)
+}
+
+/** Archivo estático de `public/` (último segmento con extensión), fuera de las rutas de API y panel. */
+function isPublicFile(pathname: string): boolean {
+  return /\/[^/]+\.[a-z0-9]+$/i.test(pathname) && !pathname.startsWith('/api/') && !isAdminPath(pathname)
+}
+
+function rewriteNotFound(request: NextRequest, tenantId?: string) {
+  const url = request.nextUrl.clone()
+  url.pathname = NOT_FOUND_REWRITE
+  url.search = ''
+  return NextResponse.rewrite(url, { request: { headers: forwardHeaders(request, tenantId) } })
+}
+
+/** Headers para la app: nunca se confía en `x-tenant-id` / `x-admin-path` / `x-super-path` del navegador. */
 function forwardHeaders(request: NextRequest, tenantId?: string): Headers {
   const headers = new Headers(request.headers)
   headers.delete(TENANT_HEADER)
   headers.delete(ADMIN_PATH_HEADER)
+  headers.delete(SUPER_PATH_HEADER)
   if (tenantId) headers.set(TENANT_HEADER, tenantId)
   return headers
 }

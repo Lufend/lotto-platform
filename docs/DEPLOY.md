@@ -18,9 +18,15 @@ Preview si usas despliegues de vista previa con su propio proyecto de Supabase).
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Navegador | Mismo valor que `SUPABASE_ANON_KEY`. |
 | `PLATFORM_DOMAIN` | `proxy.ts` | Dominio propio de la plataforma (p. ej. `plataforma.mx`); los demás hosts se resuelven como dominios de clientes. |
 | `ALLOW_DEV_TENANT_HOSTS` | `lib/tenant.ts` | **No la definas en producción.** Solo para pruebas E2E contra `next start` (habilita `<slug>.localhost` y `?tenant=`). |
+| `VERCEL_API_TOKEN` | Solo servidor (`lib/super/vercel.ts`: alta de dominios desde `/super`) | **Secreta.** Token de Vercel (*Account Settings → Tokens*) con acceso al proyecto. Sin ella, el alta de clientes no toca Vercel (resultado `skipped`) y el dominio se agrega a mano. |
+| `VERCEL_PROJECT_ID` | Solo servidor (`lib/super/vercel.ts`) | Id del proyecto (`prj_…`, *Project → Settings → General*). Obligatoria si hay `VERCEL_API_TOKEN`. |
+| `VERCEL_TEAM_ID` | Solo servidor (`lib/super/vercel.ts`) | Opcional: id del equipo (`team_…`) si el proyecto es de un equipo; se manda como `?teamId=`. |
+| `PLATFORM_NAME` | Landing y `/super` (`lib/platform.ts`) | Opcional: nombre visible de la plataforma (por defecto "Rifas en Línea"). |
+| `PLATFORM_CONTACT_EMAIL` | Landing (`lib/platform.ts`) | Opcional: correo de contacto que muestra la landing. |
 
 Solo para desarrollo y pruebas (no van en Vercel): `SUPABASE_DB_URL` (pooler de sesión, migraciones,
-seed y pruebas de BD), `E2E_*_EMAIL` / `E2E_*_PASSWORD` (usuarios de Playwright) y
+seed y pruebas de BD), `E2E_*_EMAIL` / `E2E_*_PASSWORD` (usuarios de Playwright: admin, seller,
+outsider y super; los crea `npm run e2e:users`) y
 `DOTENV_CONFIG_PATH` (lo fija `npm run test:db`). `NODE_ENV` lo define Vercel (`production`).
 
 Referencia de nombres: `.env.example`. Para revisar que no falte ninguna:
@@ -74,22 +80,51 @@ La migración `0012_jobs.sql` crea los buckets (verifícalos en *Storage*):
 `npm run db:seed` crea el cliente **demo** (`demo.localhost`, rifas D001 y D100K, vendedores y cuentas
 de prueba). **Solo para entornos de demostración o pruebas; nunca en producción.**
 
-## 3. Alta de un cliente y su dominio
+## 3. Plataforma y alta de clientes
 
-1. Crea el cliente (`tenants`: `slug`, `name`, `status = 'active'`) y su primer administrador
-   (`members` con `role = 'admin'`) desde SQL o con un superadmin; después ese admin invita al resto
-   desde *Configuración → Usuarios*.
-2. Registra el dominio en `tenant_domains` (`domain` en minúsculas y sin puerto, `is_primary = true`).
-3. En Vercel: *Project → Settings → Domains* → agrega el dominio y crea en el DNS del cliente el
-   registro que indique Vercel (CNAME a `cname.vercel-dns.com` o A al apex). Espera el certificado.
-4. En Supabase Auth agrega `https://<dominio>/admin/aceptar` a las Redirect URLs (paso 2.4.3).
-5. El proxy resuelve el cliente por el header Host (caché de unos minutos): tras dar de alta un
-   dominio puede tardar ese tiempo en responder.
+### 3.1 Dominio de plataforma y superadmin
+
+`PLATFORM_DOMAIN` sirve la landing (`/`) y el área de superadmin (`/super`, login en `/super/login`).
+Ahí no existen las rutas de cliente (`/admin`, páginas de rifa, `/api/*`): responden 404. En los
+dominios de cliente, `/super` responde 404.
+
+Agrega `PLATFORM_DOMAIN` en *Project → Settings → Domains* de Vercel como cualquier otro dominio.
+El superadmin es una membresía global (`members.role = 'superadmin'` con `tenant_id` nulo). El primero
+se crea por SQL, con un usuario que ya existe en Supabase Auth:
+
+```sql
+insert into members (user_id, tenant_id, role)
+select id, null, 'superadmin' from auth.users where lower(email) = lower('<correo>');
+```
+
+### 3.2 Alta de un cliente (desde `/super/clientes/nuevo`)
+
+1. Captura nombre, identificador (`slug`), dominio, color (opcional) y el correo del primer
+   administrador. Al guardar, la plataforma:
+   - crea el cliente y su dominio principal (sin verificar) con `super_create_tenant`;
+   - agrega el dominio al proyecto de Vercel (`POST /v10/projects/{VERCEL_PROJECT_ID}/domains`). Sin
+     `VERCEL_API_TOKEN` este paso se omite y se indica en el resultado;
+   - invita al administrador (correo con enlace a `https://<dominio>/admin/aceptar`). Si el correo ya
+     tiene una cuenta activa, solo recibe el acceso, sin correo.
+2. La pantalla de resultado lista los **pasos pendientes**:
+   - **DNS**: el registro para apuntar el dominio (CNAME a `cname.vercel-dns.com` para un subdominio, A
+     `76.76.21.21` para el dominio raíz) y, si Vercel lo pide, el registro TXT de verificación. Espera
+     el certificado en *Project → Settings → Domains*.
+   - **Supabase Auth**: agrega `https://<dominio>/admin/aceptar` a las Redirect URLs (paso 2.4.3). Sin
+     ella el enlace de la invitación vuelve a la Site URL. Si la invitación salió antes de agregarla,
+     reenvíala desde el panel del cliente cuando esté lista.
+3. El proxy resuelve el cliente por el header Host con una caché de 60 s (también para "no
+   encontrado"). Si alguien abrió el dominio antes del alta, puede tardar ese tiempo en responder.
+
+Sin acceso a `/super` (p. ej. antes de crear el superadmin), el alta manual sigue funcionando: inserta
+`tenants`, `tenant_domains` (`domain` en minúsculas y sin puerto, `is_primary = true`) y `members`
+(`role = 'admin'`) por SQL y haz los mismos pasos de Vercel, DNS y Redirect URL.
 
 ## 4. Lista de verificación manual después de cada despliegue
 
 - [ ] `https://<dominio>/` carga la portada del cliente (logo, rifas) y `/admin` pide iniciar sesión.
 - [ ] `ALLOW_DEV_TENANT_HOSTS` **no** existe en Production.
+- [ ] `https://<PLATFORM_DOMAIN>/` muestra la landing y `/super` pide iniciar sesión; `/admin` ahí da 404.
 - [ ] Iniciar sesión como administrador y ver *Inicio* solo con rifas de ese cliente.
 - [ ] **Invitar a un correo real** (bandeja externa al equipo de Supabase) desde *Configuración → Usuarios*:
       el correo llega, el enlace abre `https://<dominio>/admin/aceptar`, se define la contraseña y se entra.

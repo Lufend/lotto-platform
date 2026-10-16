@@ -9,8 +9,9 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import { issuesByKey } from '@/lib/admin/schemas'
 import { requestHost } from '@/lib/tenant'
-import { inviteRedirectUrl, inviteSchema, memberStatus, type ListActionResult } from '@/lib/admin/config-lists'
-import { decideInvite, decideResend, inviteOutcomeResult, type ExistingUser, type SendResult } from '@/lib/admin/invite-flow'
+import { inviteRedirectUrl, inviteSchema, type ListActionResult } from '@/lib/admin/config-lists'
+import { decideInvite, decideResend, inviteOutcomeResult, type SendResult } from '@/lib/admin/invite-flow'
+import { accountInfo, lookupAccount, sendInviteTo } from '@/lib/admin/invite-accounts'
 
 /*
  * Usuarios del panel. Service role (Auth admin API y `members`) siempre DESPUÉS de
@@ -30,32 +31,11 @@ async function audit(db: Service, tenantId: string, actor: string, action: strin
   if (error) logApiError(`audit:${action}`, error)
 }
 
-function isRateLimit(err: { status?: number; code?: string }): boolean {
-  return err.status === 429 || err.code === 'over_email_send_rate_limit' || err.code === 'over_request_rate_limit'
-}
-
-/** Estado de una cuenta de Auth: activa (confirmó o entró) y si tiene membresía superadmin. */
-async function accountInfo(db: Service, userId: string): Promise<(ExistingUser & { email: string }) | null> {
-  const [{ data: u, error }, { data: sa, error: saErr }] = await Promise.all([
-    db.auth.admin.getUserById(userId),
-    db.from('members').select('id').eq('user_id', userId).is('tenant_id', null).limit(1),
-  ])
-  if (error || !u?.user || saErr) throw error ?? saErr ?? new Error('sin usuario')
-  return { id: userId, email: u.user.email ?? '', active: memberStatus(u.user) === 'active', superadmin: (sa ?? []).length > 0 }
-}
-
-/** `inviteUserByEmail` con `redirectTo` al `/admin/aceptar` del host de la request. GoTrue reenvía a no confirmados. */
+/** Invitación con `redirectTo` al `/admin/aceptar` del host de la request. */
 async function sendInvite(db: Service, email: string): Promise<SendResult> {
   const h = await headers()
   const redirectTo = inviteRedirectUrl(requestHost(h.get('host') ?? '', h.get('x-forwarded-host')))
-  if (!redirectTo) return { ok: false, reason: 'send_failed' }
-  const { data, error } = await db.auth.admin.inviteUserByEmail(email, { redirectTo })
-  if (error || !data?.user) {
-    if (error?.code === 'email_address_invalid' || error?.code === 'validation_failed') return { ok: false, reason: 'invalid_email' }
-    if (!error || !isRateLimit(error)) logApiError('admin_invite:send', error ?? new Error('sin usuario'))
-    return { ok: false, reason: 'send_failed' }
-  }
-  return { ok: true, userId: data.user.id }
+  return sendInviteTo(db, email, redirectTo, 'admin_invite:send')
 }
 
 /**
@@ -82,11 +62,7 @@ export async function inviteUser(input: unknown): Promise<ListActionResult> {
   const inserted: { id: string | null } = { id: null }
   try {
     const { outcome } = await decideInvite(email, {
-      lookup: async (e) => {
-        const { data: id, error } = await db.rpc('auth_user_id_by_email', { p_email: e })
-        if (error) throw error
-        return typeof id === 'string' ? accountInfo(db, id) : null
-      },
+      lookup: (e) => lookupAccount(db, e),
       send: (e) => sendInvite(db, e),
       insertMember: async (userId) => {
         const { data, error } = await db
