@@ -1,7 +1,6 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
-import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { getTenant } from '@/lib/tenant'
 import { createServerSupabase } from '@/lib/supabase/server'
@@ -10,7 +9,8 @@ import { fetchMembership } from '@/lib/admin/session'
 import { AuthCard, AuthCardSkeleton, AuthFrame } from '@/components/admin/AuthCard'
 import { InvalidLink } from '@/components/admin/InvalidLink'
 import { SetPasswordForm } from '@/components/admin/SetPasswordForm'
-import { setPassword } from '@/lib/admin/auth-actions'
+import { ContinueLinkForm } from '@/components/admin/ContinueLinkForm'
+import { continueAcceptLink, setPassword } from '@/lib/admin/auth-actions'
 import { ADMIN_LOGIN, ADMIN_RECOVER } from '@/lib/admin/paths'
 
 export const metadata: Metadata = { title: 'Define tu contraseña' }
@@ -18,9 +18,10 @@ export const metadata: Metadata = { title: 'Define tu contraseña' }
 type SearchParams = PageProps<'/admin/aceptar'>['searchParams']
 
 /**
- * Destino de los enlaces de invitación y de recuperación (`{{ .RedirectTo }}?token_hash=…&type=invite|recovery`):
- * se canjean en `/admin/aceptar/confirmar` (`verifyOtp` en el servidor; escribe cookies). No hay flujo
- * implícito (`#access_token`): un fragmento así se ignora. Con sesión: formulario "Define tu contraseña" solo
+ * Destino de los enlaces de invitación y de recuperación (`{{ .RedirectTo }}?token_hash=…&type=invite|recovery`).
+ * El GET no consume el enlace (los escáneres de correo lo abren): muestra "Continuar", cuyo POST
+ * (`continueAcceptLink`) lo canjea con `verifyOtp` y escribe las cookies. No hay flujo implícito
+ * (`#access_token`): un fragmento así se ignora. Con sesión: formulario "Define tu contraseña" solo
  * si el enlace se verificó hace ≤ 15 min (cookie `invite_verified` del mismo usuario) y el usuario es
  * miembro de este cliente.
  */
@@ -38,7 +39,14 @@ async function AcceptCard({ searchParams }: { searchParams: SearchParams }) {
   const [tenant, sp] = await Promise.all([getTenant(), searchParams])
   const params = new URLSearchParams()
   for (const [k, v] of Object.entries(sp)) if (typeof v === 'string') params.set(k, v)
-  if (parseAcceptLink(params)) redirect(`/admin/aceptar/confirmar?${params.toString()}`)
+  const link = parseAcceptLink(params)
+  if (link) {
+    return (
+      <AuthCard tenant={tenant} title="Define tu contraseña">
+        <ContinueLinkForm action={continueAcceptLink} tokenHash={link.tokenHash} type={link.type} />
+      </AuthCard>
+    )
+  }
 
   const supabase = await createServerSupabase()
   const { data } = await supabase.auth.getUser()

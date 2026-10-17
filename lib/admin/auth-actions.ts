@@ -8,10 +8,11 @@ import { clientIpFromHeaders } from '@/lib/request'
 import { inviteRedirectUrl } from '@/lib/admin/config-lists'
 import { recoveryEmailSchema } from '@/lib/admin/recovery'
 import { sendRecovery } from '@/lib/admin/recovery-send'
-import { saveNewPassword } from '@/lib/admin/accept-server'
+import { confirmAcceptLink, saveNewPassword } from '@/lib/admin/accept-server'
+import { acceptLinkFromForm } from '@/lib/admin/accept'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { fetchMembership } from '@/lib/admin/session'
-import { ADMIN_HOME, ADMIN_LOGIN, safeNext } from '@/lib/admin/paths'
+import { ADMIN_ACCEPT, ADMIN_HOME, ADMIN_LOGIN, safeNext } from '@/lib/admin/paths'
 import { logApiError } from '@/lib/api/errors'
 
 export type FormState = { error?: string; email?: string }
@@ -67,6 +68,15 @@ export async function setPassword(_prev: FormState, formData: FormData): Promise
   )
   if (res) return res
   redirect(ADMIN_HOME)
+}
+
+/**
+ * "Continuar" del enlace de invitación o recuperación (POST): `verifyOtp` en el servidor, cookie
+ * `invite_verified` (15 min) en `/admin` y vuelta a `/admin/aceptar` para definir la contraseña.
+ */
+export async function continueAcceptLink(formData: FormData): Promise<void> {
+  const ok = await confirmAcceptLink(acceptLinkFromForm(formData), '/admin', 'admin/aceptar')
+  redirect(ok ? ADMIN_ACCEPT : `${ADMIN_ACCEPT}?e=enlace`)
 }
 
 export type RecoverState = { sent?: boolean; error?: string; email?: string }

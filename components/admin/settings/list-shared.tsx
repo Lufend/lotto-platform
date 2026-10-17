@@ -92,6 +92,7 @@ export function ConfirmDialog({
   successMessage,
   onConfirm,
   onClose,
+  destructive = true,
 }: {
   title: string
   description: ReactNode
@@ -99,6 +100,8 @@ export function ConfirmDialog({
   successMessage: string
   onConfirm: () => Promise<ListActionResult>
   onClose: () => void
+  /** Botón rojo solo para acciones destructivas (quitar, suspender…); p. ej. "Activar" va con el color normal. */
+  destructive?: boolean
 }) {
   const [error, setError] = useState<string | null>(null)
   const { pending, run } = useListAction()
@@ -120,7 +123,7 @@ export function ConfirmDialog({
           </Button>
           <Button
             type="button"
-            variant="destructive"
+            variant={destructive ? 'destructive' : 'default'}
             disabled={pending}
             onClick={() => {
               setError(null)

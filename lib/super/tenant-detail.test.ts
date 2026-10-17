@@ -44,3 +44,12 @@ test('addDomainOutcome: agregado / ya existía / sin Vercel → mensaje de éxit
   }
   expect(addDomainOutcome('a.mx', { status: 'skipped' })).toEqual({ message: expect.stringContaining('Vercel no está configurado') })
 })
+
+test('addDomainOutcome: con variante www. agregada lo dice; si www. falla → aviso', () => {
+  const ok = addDomainOutcome('cliente.mx', { status: 'added' }, { domain: 'www.cliente.mx', status: 'added' })
+  expect(ok).toEqual({ message: expect.stringContaining('Agregado en Vercel, también www.cliente.mx (redirige a cliente.mx).') })
+  const bad = addDomainOutcome('cliente.mx', { status: 'added' }, { domain: 'www.cliente.mx', status: 'error', message: 'Falló.' })
+  expect(bad).toEqual({
+    warning: 'Dominio cliente.mx agregado en Vercel, pero www.cliente.mx no: Falló. Agrégalo a mano en Vercel (redirigir a cliente.mx).',
+  })
+})

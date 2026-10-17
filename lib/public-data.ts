@@ -232,7 +232,12 @@ export function isRaffleClosed(r: RaffleOpenness, now: Date = new Date()): boole
  * si todas están cerradas, la primera de la lista (o null si no hay rifas).
  */
 export function pickCurrentRaffle<T extends RaffleOpenness>(raffles: T[], now: Date = new Date()): T | null {
-  return raffles.find((r) => !isRaffleClosed(r, now)) ?? raffles[0] ?? null
+  return pickOpenRaffle(raffles, now) ?? raffles[0] ?? null
+}
+
+/** Primera rifa abierta en el orden de `listPublicRaffles`, o null si todas están cerradas (o no hay). */
+export function pickOpenRaffle<T extends RaffleOpenness>(raffles: T[], now: Date = new Date()): T | null {
+  return raffles.find((r) => !isRaffleClosed(r, now)) ?? null
 }
 
 // Memoización por request (React cache): Header, Footer y páginas comparten las mismas lecturas.

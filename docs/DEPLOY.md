@@ -74,6 +74,13 @@ con URL `…/storage/v1/object/public/public-assets/<tenant_id>/…` del propio 
 host de `NEXT_PUBLIC_SUPABASE_URL` (debe ser **exactamente** el mismo valor que `SUPABASE_URL`, o las
 subidas no se podrán guardar). Las filas existentes no se modifican.
 
+Desde `0031_pulido.sql` solo se validan las imágenes que **cambian**: una URL ya guardada (antigua o de otro
+proyecto) se puede reenviar tal cual al volver a guardar una rifa o la marca; una imagen nueva sí debe ser del
+bucket propio. **Cambiar `NEXT_PUBLIC_SUPABASE_URL` (o mover el proyecto de Supabase) invalida las URLs de
+imagen guardadas**: siguen apuntando al host anterior, dejan de verse si ese host desaparece y el panel ya no
+las considera propias (se pueden conservar, pero no volver a elegir). Tras un cambio así, vuelve a subir logo,
+portadas e imágenes de premio/boleto/ganador desde el panel.
+
 #### Imágenes huérfanas (limpieza diaria) — **[USUARIO]**
 
 Las imágenes subidas que nunca se guardaron (o que se reemplazaron) quedan en el bucket. `0027` crea
@@ -108,8 +115,9 @@ archivo. Antes de programarlo en un entorno, corre el dry run y revisa la lista.
    Si falta, `{{ .RedirectTo }}` vale la Site URL y el enlace no se puede completar.
 4. **Plantillas de correo — [USUARIO]** (*Authentication → Emails → Templates*). Las predeterminadas mandan
    `{{ .ConfirmationURL }}`, que usa el flujo implícito (`#access_token`); **la app ya no lo acepta**: los
-   enlaces deben llevar `token_hash` y `type`, que el servidor verifica con `verifyOtp` en
-   `/admin/aceptar/confirmar` (o `/super/aceptar/confirmar`). `{{ .RedirectTo }}` es el `redirectTo` que
+   enlaces deben llevar `token_hash` y `type`. Abrir el enlace (GET) **no** lo consume (los escáneres de
+   correo lo abren antes que la persona): muestra un botón "Continuar" cuyo envío (POST) verifica el enlace
+   con `verifyOtp` en el servidor y deja la cookie de 15 min para definir la contraseña. `{{ .RedirectTo }}` es el `redirectTo` que
    manda la app (`https://<dominio>/admin/aceptar` o `https://<PLATFORM_DOMAIN>/super/aceptar`, sin query),
    así que el mismo texto sirve para todos los clientes. Hasta cambiarlas, las invitaciones y
    recuperaciones reales de ese proyecto no funcionan (el enlace muestra "El enlace no es válido").
@@ -169,14 +177,17 @@ select id, null, 'superadmin' from auth.users where lower(email) = lower('<corre
 1. Captura nombre, identificador (`slug`), dominio, color (opcional) y el correo del primer
    administrador. Al guardar, la plataforma:
    - crea el cliente y su dominio principal (sin verificar) con `super_create_tenant`;
-   - agrega el dominio al proyecto de Vercel (`POST /v10/projects/{VERCEL_PROJECT_ID}/domains`). Sin
-     `VERCEL_API_TOKEN` este paso se omite y se indica en el resultado;
+   - agrega el dominio al proyecto de Vercel (`POST /v10/projects/{VERCEL_PROJECT_ID}/domains`) y, si es un
+     dominio raíz (`cliente.mx`), también `www.cliente.mx` con redirección 308 al dominio raíz (la app trata
+     `www.` como el mismo cliente). Sin `VERCEL_API_TOKEN` este paso se omite y se indica en el resultado;
    - invita al administrador (correo con enlace a `https://<dominio>/admin/aceptar?token_hash=…&type=invite`,
      plantilla del paso 2.4.4). Si el correo ya tiene una cuenta activa, solo recibe el acceso, sin correo;
-     el mensaje del resultado es el mismo en ambos casos.
+     el mensaje del resultado es el mismo en ambos casos. El correo de un superadmin no se agrega ("Ese correo
+     no se puede agregar como usuario de este panel"): ya entra a todos los paneles.
 2. La pantalla de resultado lista los **pasos pendientes**:
    - **DNS**: el registro para apuntar el dominio (CNAME a `cname.vercel-dns.com` para un subdominio, A
-     `76.76.21.21` para el dominio raíz) y, si Vercel lo pide, el registro TXT de verificación. Espera
+     `76.76.21.21` para el dominio raíz, más CNAME `www` → `cname.vercel-dns.com` para su variante `www.`) y,
+     si Vercel lo pide, el registro TXT de verificación. Espera
      el certificado en *Project → Settings → Domains*.
    - **Supabase Auth**: agrega `https://<dominio>/admin/aceptar` a las Redirect URLs (paso 2.4.3). Sin
      ella el enlace de la invitación vuelve a la Site URL. Si la invitación salió antes de agregarla,
@@ -186,9 +197,11 @@ select id, null, 'superadmin' from auth.users where lower(email) = lower('<corre
 
 ### 3.3 Detalle de cliente (`/super/clientes/<id>`)
 
-- **Dominios**: agregar (también en Vercel), *Verificar* (consulta Vercel y guarda si ya está
-  verificado; si no, muestra los registros DNS pendientes), *Hacer principal* y *Quitar* (también de
-  Vercel). No se puede quitar el dominio principal ni el único: primero marca otro como principal.
+- **Dominios**: agregar (también en Vercel; si es un dominio raíz como `cliente.mx`, también agrega
+  `www.cliente.mx` en Vercel con redirección 308 al dominio raíz y muestra su registro DNS: CNAME `www` →
+  `cname.vercel-dns.com`), *Verificar* (consulta Vercel y guarda solo si ya está verificado; un "aún no
+  verificado" de Vercel nunca desmarca un dominio ya verificado; muestra los registros DNS pendientes),
+  *Hacer principal* y *Quitar* (también de Vercel, con su variante `www.`). No se puede quitar el dominio principal ni el único: primero marca otro como principal.
 - **Usuarios**: invitar administradores (mismo flujo que el alta) y quitar acceso. Los vendedores se
   dan de alta desde el panel del cliente.
 - **Suspender / Activar** (con confirmación): el proxy cierra **todo** el sitio del cliente, panel

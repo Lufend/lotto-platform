@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { MX_STATES } from '@/lib/domain/states'
 import { tenantSettingsWriteSchema } from '@/lib/tenant-settings'
-import { publicAssetUrl } from '@/lib/admin/asset-url'
+import { keptOrPublicAssetUrl } from '@/lib/admin/asset-url'
 
 /**
  * Esquemas del panel (cliente y servidor). Espejo de las reglas de `admin_upsert_raffle`
@@ -36,7 +36,12 @@ export const packageSchema = z.object({
     .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, 'Total: máximo 2 decimales.'),
 })
 
-export const raffleSchema = z
+/** Imágenes ya guardadas de la rifa: pasan sin validar (solo se valida una imagen que cambia). */
+export type RaffleImages = { prize_images: readonly string[]; ticket_prize_image: string | null }
+const NO_RAFFLE_IMAGES: RaffleImages = { prize_images: [], ticket_prize_image: null }
+
+/** Esquema de la rifa; `kept` = imágenes ya guardadas (URLs antiguas que se reenvían sin cambios). */
+export const raffleSchemaFor = (kept: RaffleImages) => z
   .object({
     id: z.uuid().optional(),
     code: z.string().regex(RAFFLE_CODE_RE, 'Código: de 1 a 30 letras, números, guion o guion bajo (sin espacios).'),
@@ -49,9 +54,10 @@ export const raffleSchema = z
     date_mode: z.enum(['DATE', 'SOLD_OUT']),
     is_active: z.boolean(),
     is_ready_for_sale: z.boolean(),
-    // Solo imágenes del bucket propio (misma ruta que `panel_j_asset_url`, 0027); el tenant lo revisa la acción.
-    prize_images: z.array(publicAssetUrl).max(20, 'Máximo 20 imágenes del premio.'),
-    ticket_prize_image: publicAssetUrl.nullable(),
+    // Imágenes nuevas: solo del bucket propio (misma ruta que `panel_j_asset_url`, 0027; el tenant lo revisa la
+    // acción). Las ya guardadas pasan tal cual (`panel_j_asset_url_kept`, 0031).
+    prize_images: z.array(keptOrPublicAssetUrl(kept.prize_images)).max(20, 'Máximo 20 imágenes del premio.'),
+    ticket_prize_image: keptOrPublicAssetUrl([kept.ticket_prize_image]).nullable(),
     prize_html: optionalText(50_000, 'Descripción del premio'),
     packages: z
       .array(packageSchema)
@@ -91,6 +97,8 @@ export const raffleSchema = z
       })
     }
   })
+
+export const raffleSchema = raffleSchemaFor(NO_RAFFLE_IMAGES)
 
 export type RaffleInput = z.infer<typeof raffleSchema>
 export type RaffleField = keyof RaffleInput
@@ -185,9 +193,10 @@ const socialId = (label: string, stripAt: boolean) =>
       .nullable(),
   )
 
-export const brandSchema = z.strictObject({
+/** Esquema de la marca; `keptLogo` = logo ya guardado (pasa sin validar aunque sea una URL antigua). */
+export const brandSchemaFor = (keptLogo: string | null) => z.strictObject({
   name: text(1, 100, 'Nombre'),
-  logo_url: z.preprocess(blankToNull, publicAssetUrl.nullable()),
+  logo_url: z.preprocess(blankToNull, keptOrPublicAssetUrl([keptLogo]).nullable()),
   brand_color: z
     .string()
     .trim()
@@ -195,6 +204,7 @@ export const brandSchema = z.strictObject({
     .transform((s) => s.toUpperCase()),
   invert_color: z.boolean(),
 })
+export const brandSchema = brandSchemaFor(null)
 export type BrandInput = z.input<typeof brandSchema>
 
 export const faqItemSchema = z.object({
@@ -224,12 +234,13 @@ export const contentSchema = z.strictObject({
 })
 export type ContentInput = z.input<typeof contentSchema>
 
-/** Parche aceptado por `admin_update_tenant` (todas las claves opcionales, sin extras). */
-export const tenantPatchSchema = z.strictObject({
-  ...brandSchema.partial().shape,
+/** Parche aceptado por `admin_update_tenant` (todas las claves opcionales, sin extras); `keptLogo` = logo guardado. */
+export const tenantPatchSchemaFor = (keptLogo: string | null) => z.strictObject({
+  ...brandSchemaFor(keptLogo).partial().shape,
   ...contentSchema.partial().shape,
   settings: tenantSettingsWriteSchema.optional(),
 })
+export const tenantPatchSchema = tenantPatchSchemaFor(null)
 export type TenantPatch = z.output<typeof tenantPatchSchema>
 
 /** Errores de zod → primer mensaje por clave de primer nivel (`faq.2.q` → `faq`). */

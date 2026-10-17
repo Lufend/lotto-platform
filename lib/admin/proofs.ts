@@ -3,7 +3,7 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { logApiError } from '@/lib/api/errors'
 import { listTicketsRaffles } from '@/lib/admin/tickets'
-import { proofFileKind, type ProofStatus, type ProofTicket, type ProofView } from '@/lib/admin/proof-list'
+import { proofFileKind, siblingPending, type ProofStatus, type ProofTicket, type ProofView } from '@/lib/admin/proof-list'
 import type { MemberContext } from '@/lib/admin/session'
 
 /** Vigencia de las URLs firmadas de los comprobantes (segundos). */
@@ -57,6 +57,22 @@ export async function listProofs(
     for (const s of data ?? []) if (s.path && s.signedUrl && !s.error) urls.set(s.path, s.signedUrl)
   }
 
+  // Pendientes: otros comprobantes pendientes del mismo contacto y rifa (rechazar uno los cierra; 0027). Con la
+  // sesión (RLS: el vendedor solo ve los suyos). Si la lectura falla, la cola se muestra sin el aviso.
+  let pendingRows: { id: string; contact_id: string; raffle_id: string; created_at: string }[] = []
+  const contactIds = [...new Set(rows.map((p) => p.contact_id))]
+  if (status === 'pending' && contactIds.length) {
+    const { data, error } = await supabase
+      .from('payment_proofs')
+      .select('id, contact_id, raffle_id, created_at')
+      .eq('tenant_id', member.tenantId)
+      .eq('status', 'pending')
+      .in('contact_id', contactIds)
+      .limit(1000)
+    if (error) logApiError('admin_proof_siblings', error)
+    else pendingRows = (data ?? []) as typeof pendingRows
+  }
+
   const items = rows.map((p): ProofView => {
     const r = byId.get(p.raffle_id)
     const raffle = { id: p.raffle_id, code: p.raffle_code, name: r?.name ?? p.raffle_code, digits: r?.digits ?? 1 }
@@ -72,6 +88,7 @@ export async function listProofs(
       tickets,
       expectedTotal: Number(p.expected_total ?? 0),
       file: { kind: proofFileKind(p.storage_path), url: urls.get(p.storage_path) ?? null },
+      ...siblingPending({ id: p.id, contactId: p.contact_id, raffleId: p.raffle_id, createdAt: p.created_at }, pendingRows),
     }
   })
   return { items, total: Number(d.total ?? 0) }

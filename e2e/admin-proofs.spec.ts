@@ -269,6 +269,41 @@ test.describe('admin', () => {
     await expect(pendingB.getByText(pad(b), { exact: true })).toBeVisible()
     await expect(pendingB.getByRole('button', { name: 'APROBAR' })).toBeEnabled()
   })
+
+  test('RECHAZAR con otro comprobante pendiente del mismo contacto: el diálogo avisa que se cerrará', async ({ page, request }) => {
+    test.setTimeout(90_000)
+    await cleanup()
+    await reserveAndUpload(request)
+    await reserveAndUpload(request)
+
+    await page.goto('/admin/comprobantes?estado=pending')
+    const cards = proofCard(page)
+    await expect(cards).toHaveCount(2)
+    // Ambos avisan del otro; solo el más antiguo sugiere revisar primero el más reciente.
+    const hints: number[] = []
+    for (const i of [0, 1]) {
+      await cards.nth(i).getByRole('button', { name: 'RECHAZAR' }).click()
+      const dlg = page.getByRole('dialog', { name: 'Rechazar comprobante' })
+      await expect(dlg.getByRole('alert')).toContainText(
+        'Este contacto tiene otro comprobante pendiente en D001: al rechazar este, también se cerrará',
+      )
+      hints.push(await dlg.getByText('Hay uno más reciente: conviene revisarlo primero.').count())
+      await page.keyboard.press('Escape')
+      await expect(dlg).toHaveCount(0)
+    }
+    expect(hints.sort()).toEqual([0, 1])
+
+    // Rechazar uno cierra el otro (huérfano, 0027).
+    await cards.first().getByRole('button', { name: 'RECHAZAR' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Rechazar comprobante' })
+    await dlg.getByLabel('Motivo').fill('Duplicado.')
+    await dlg.getByRole('button', { name: 'Rechazar' }).click()
+    await expect(dlg).toHaveCount(0)
+    await expect(proofCard(page)).toHaveCount(0)
+    const st = await sql`select status from payment_proofs where tenant_id = ${tenantId} and raffle_id = ${raffle.id}
+      and contact_id = (select id from contacts where tenant_id = ${tenantId} and phone = ${PHONE}) order by status`
+    expect(st.map((r) => r.status)).toEqual(['closed', 'rejected'])
+  })
 })
 
 test.describe('ciclo completo (390x844)', () => {

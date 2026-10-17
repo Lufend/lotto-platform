@@ -82,3 +82,13 @@ export async function hydrated(locator: Locator): Promise<void> {
     })
     .toBe(true)
 }
+
+/**
+ * Enlace de invitación o recuperación: el GET solo muestra "Continuar" (no consume el token: los escáneres de
+ * correo lo abren antes que la persona); el clic (POST) lo canjea con `verifyOtp`.
+ */
+export async function continueLink(page: Page): Promise<void> {
+  const button = page.getByRole('button', { name: 'Continuar' })
+  await hydrated(button)
+  await button.click()
+}

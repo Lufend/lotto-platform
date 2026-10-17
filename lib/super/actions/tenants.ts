@@ -7,8 +7,8 @@ import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import { issuesByKey } from '@/lib/admin/schemas'
 import { requestHost } from '@/lib/tenant'
 import { inviteTenantAdmin, type TenantInviteResult } from '@/lib/super/invite'
-import { addVercelDomain, type VercelDomainResult } from '@/lib/super/vercel'
-import { createTenantSchema, suggestedDnsRecord, tenantAcceptUrl } from '@/lib/super/tenant-form'
+import { addVercelDomainWithWww, vercelDnsRows, type DnsRecord, type VercelDomainResult } from '@/lib/super/vercel'
+import { createTenantSchema, tenantAcceptUrl } from '@/lib/super/tenant-form'
 
 export type CreateTenantResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> }
@@ -16,7 +16,10 @@ export type CreateTenantResult =
       ok: true
       tenant: { id: string; slug: string; name: string; domain: string }
       vercel: VercelDomainResult
-      dns: { type: string; name: string; value: string } | null
+      /** Variante `www.` (solo si el dominio es raíz): redirige al dominio raíz. */
+      www: { domain: string; status: VercelDomainResult['status']; message?: string } | null
+      /** Registros DNS a pedir al cliente (dominio, verificación y `www.`). */
+      dns: DnsRecord[]
       invite: TenantInviteResult
       acceptUrl: string | null
     }
@@ -32,7 +35,7 @@ const CREATE_FIELD_ERRORS: Record<string, string> = {
 }
 
 /**
- * Alta de cliente: `super_create_tenant` (sesión) → `addVercelDomain` → invitación del primer administrador
+ * Alta de cliente: `super_create_tenant` (sesión) → `addVercelDomainWithWww` → invitación del primer administrador
  * (`inviteTenantAdmin`: `decideInvite` con `super_add_member`). Si Vercel o la invitación fallan, el
  * cliente ya quedó creado: se informa como paso pendiente en la pantalla de resultado.
  */
@@ -58,7 +61,7 @@ export async function createTenant(input: unknown): Promise<CreateTenantResult> 
     return { ok: false, error: MESSAGES[code] }
   }
 
-  const vercel = await addVercelDomain(domain)
+  const { main: vercel, www } = await addVercelDomainWithWww(domain)
 
   const h = await headers()
   const acceptUrl = tenantAcceptUrl(domain, requestHost(h.get('host') ?? '', h.get('x-forwarded-host')))
@@ -68,7 +71,8 @@ export async function createTenant(input: unknown): Promise<CreateTenantResult> 
     ok: true,
     tenant: { id: tenantId, slug, name, domain },
     vercel,
-    dns: vercel.status === 'added' || vercel.status === 'exists' ? suggestedDnsRecord(domain, vercel.apexName) : null,
+    www: www ? { domain: www.domain, status: www.result.status, message: www.result.message } : null,
+    dns: vercel.status === 'added' || vercel.status === 'exists' ? vercelDnsRows(domain, vercel, www) : [],
     invite,
     acceptUrl,
   }

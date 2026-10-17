@@ -1,4 +1,5 @@
 import 'server-only'
+import { suggestedDnsRecord } from '@/lib/super/tenant-form'
 
 /**
  * Dominios del proyecto en Vercel (REST API). Solo servidor: usa `VERCEL_API_TOKEN`.
@@ -86,12 +87,13 @@ const IN_USE = 'El dominio ya está en uso en otro proyecto de Vercel.'
  * Agrega el dominio al proyecto. 409 (ya existe) → `exists` con los datos actuales si es de este
  * proyecto; si pertenece a otro proyecto → `error`. Sin token → `skipped`.
  */
-export async function addVercelDomain(domain: string): Promise<VercelDomainResult> {
+export async function addVercelDomain(domain: string, opts: { redirect?: string } = {}): Promise<VercelDomainResult> {
   const cfg = config()
   if (cfg === null) return { status: 'skipped' }
   if (cfg === 'missing_project') return { status: 'error', message: NOT_CONFIGURED }
   try {
-    const res = await call(cfg, 'POST', `/v10/projects/${encodeURIComponent(cfg.projectId)}/domains`, { name: domain })
+    const body = opts.redirect ? { name: domain, redirect: opts.redirect, redirectStatusCode: 308 } : { name: domain }
+    const res = await call(cfg, 'POST', `/v10/projects/${encodeURIComponent(cfg.projectId)}/domains`, body)
     if (res.status >= 200 && res.status < 300) return { status: 'added', ...parseDomain(res.json) }
     if (res.status === 409) {
       const current = await getVercelDomain(domain)
@@ -136,4 +138,47 @@ export async function removeVercelDomain(domain: string): Promise<{ status: 'rem
     logVercel('remove', 'fetch', err instanceof Error ? err.name : 'error')
     return { status: 'error', message: FAILED }
   }
+}
+
+export type WwwVariant = { domain: string; result: VercelDomainResult }
+
+/**
+ * Agrega el dominio y, si es un dominio raíz (Vercel lo reporta como su propio `apexName`), también la variante
+ * `www.` con redirección 308 al dominio raíz: la app ya normaliza `www.` (mismo cliente), pero Vercel solo
+ * sirve los dominios que tiene dados de alta. Un subdominio (`rifas.cliente.mx`) no lleva `www.`.
+ */
+export async function addVercelDomainWithWww(domain: string): Promise<{ main: VercelDomainResult; www: WwwVariant | null }> {
+  const main = await addVercelDomain(domain)
+  const ok = main.status === 'added' || main.status === 'exists'
+  if (!ok || main.apexName !== domain || domain.startsWith('www.')) return { main, www: null }
+  const www = `www.${domain}`
+  return { main, www: { domain: www, result: await addVercelDomain(www, { redirect: domain }) } }
+}
+
+/** Quita el dominio y su variante `www.` (si no estaba, 404 cuenta como éxito). Error si alguno falla. */
+export async function removeVercelDomainWithWww(domain: string): Promise<{ status: 'removed' | 'skipped' | 'error'; message?: string }> {
+  const main = await removeVercelDomain(domain)
+  if (main.status !== 'removed' || domain.startsWith('www.')) return main
+  return removeVercelDomain(`www.${domain}`)
+}
+
+/** Fila de DNS para mostrar. */
+export type DnsRecord = { type: string; name: string; value: string }
+
+/**
+ * Registros DNS que pedir al cliente: el sugerido para el dominio (según `apexName`) y los de verificación de
+ * Vercel; con variante `www.` agregada, también su CNAME y su verificación (sin repetir filas).
+ */
+export function vercelDnsRows(domain: string, main: VercelDomainResult, www: WwwVariant | null = null): DnsRecord[] {
+  const rows: DnsRecord[] = []
+  const push = (r: DnsRecord | null) => {
+    if (r && !rows.some((x) => x.type === r.type && x.name === r.name && x.value === r.value)) rows.push(r)
+  }
+  push(suggestedDnsRecord(domain, main.apexName))
+  for (const v of main.verification ?? []) push({ type: v.type, name: v.domain, value: v.value })
+  if (www && (www.result.status === 'added' || www.result.status === 'exists')) {
+    push(suggestedDnsRecord(www.domain, www.result.apexName ?? main.apexName))
+    for (const v of www.result.verification ?? []) push({ type: v.type, name: v.domain, value: v.value })
+  }
+  return rows
 }

@@ -163,9 +163,8 @@ const VERCEL_TEXT: Record<'added' | 'exists' | 'skipped' | 'error', string> = {
 
 /** Resultado del alta: lo hecho y los pasos pendientes (DNS, Redirect URL de Supabase, invitación). */
 function TenantCreated({ result, onAnother }: { result: Extract<CreateTenantResult, { ok: true }>; onAnother: () => void }) {
-  const { tenant, vercel, dns, invite, acceptUrl } = result
+  const { tenant, vercel, www, dns, invite, acceptUrl } = result
   const vercelOk = vercel.status === 'added' || vercel.status === 'exists'
-  const records = vercel.verification ?? []
   return (
     <div className="max-w-2xl space-y-5">
       <div role="status" className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
@@ -189,13 +188,20 @@ function TenantCreated({ result, onAnother }: { result: Extract<CreateTenantResu
               {VERCEL_TEXT[vercel.status]}
               {vercel.status === 'error' && vercel.message ? ` ${vercel.message}` : ''}
             </p>
+            {www ? (
+              <p className={www.status === 'error' ? 'text-amber-800' : 'text-neutral-700'}>
+                {www.status === 'error'
+                  ? `No se pudo agregar ${www.domain} en Vercel${www.message ? `: ${www.message}` : ''}. Agrégalo a mano (redirigir a ${tenant.domain}).`
+                  : `También ${www.domain}, que redirige a ${tenant.domain}.`}
+              </p>
+            ) : null}
           </li>
           <li>
             <p className="font-medium">DNS del cliente</p>
-            {dns || records.length > 0 ? (
+            {dns.length > 0 ? (
               <>
                 <p className="text-neutral-700">Pide al cliente crear estos registros en su DNS:</p>
-                <DnsTable rows={[...(dns ? [dns] : []), ...records.map((r) => ({ type: r.type, name: r.domain, value: r.value }))]} />
+                <DnsTable rows={dns} />
               </>
             ) : (
               <p className="text-neutral-700">

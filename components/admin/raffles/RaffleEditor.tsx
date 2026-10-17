@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { saveRaffle } from '@/lib/admin/actions/raffles'
-import { fieldErrors, raffleSchema, type RaffleField, type RaffleInput } from '@/lib/admin/schemas'
+import { fieldErrors, raffleSchemaFor, type RaffleField, type RaffleInput } from '@/lib/admin/schemas'
 import { MESSAGES } from '@/lib/domain/messages'
 import { utcToZonedLocal, zonedLocalToUtcIso, zoneLabel } from '@/lib/domain/dates'
 import type { SellerOption } from '@/lib/admin/raffles'
@@ -41,11 +41,15 @@ export function RaffleEditor({
   const [formError, setFormError] = useState<string | null>(null)
   const [pending, start] = useTransition()
   const isNew = !initial.id
+  // Las imágenes ya guardadas (aunque sean URLs antiguas) no impiden guardar: solo se validan las nuevas.
+  const [schema] = useState(() =>
+    raffleSchemaFor({ prize_images: initial.prize_images, ticket_prize_image: initial.ticket_prize_image }),
+  )
 
   const clientErrors = useMemo<FieldErrors>(() => {
-    const r = raffleSchema.safeParse(form)
+    const r = schema.safeParse(form)
     return r.success ? {} : fieldErrors(r.error)
-  }, [form])
+  }, [form, schema])
 
   const errors: FieldErrors = { ...serverErrors }
   for (const [k, v] of Object.entries(clientErrors) as [RaffleField, string][]) {
@@ -84,7 +88,7 @@ export function RaffleEditor({
     e.preventDefault()
     setSubmitted(true)
     setFormError(null)
-    const parsed = raffleSchema.safeParse(form)
+    const parsed = schema.safeParse(form)
     if (!parsed.success) {
       const errs = fieldErrors(parsed.error)
       const t = firstErrorTab(errs)

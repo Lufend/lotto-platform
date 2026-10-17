@@ -10,17 +10,16 @@ import { invalidateTenantPublicData } from '@/lib/admin/cache'
 import { requestHost } from '@/lib/tenant'
 import { getTenantDetail, type TenantDetail } from '@/lib/super/tenants'
 import { inviteTenantAdmin } from '@/lib/super/invite'
-import { addVercelDomain, getVercelDomain, removeVercelDomain, type VercelDomainResult } from '@/lib/super/vercel'
+import { addVercelDomainWithWww, getVercelDomain, removeVercelDomainWithWww, vercelDnsRows } from '@/lib/super/vercel'
 import {
   CACHE_NOTE,
   DOMAIN_FIELD_ERRORS,
   REMOVE_DOMAIN_ERRORS,
   addDomainOutcome,
   memberEmailSchema,
-  type DnsRow,
   type TenantDetailResult,
 } from '@/lib/super/tenant-detail'
-import { domainInputSchema, suggestedDnsRecord, tenantAcceptUrl } from '@/lib/super/tenant-form'
+import { domainInputSchema, tenantAcceptUrl } from '@/lib/super/tenant-form'
 
 /*
  * Detalle de cliente (superadmin). Cada acción: `requireSuperadmin()` y RPC `super_*` / `admin_remove_member`
@@ -60,12 +59,6 @@ function changed(tenantId: string) {
   refresh()
 }
 
-/** Registros DNS para mostrar: el sugerido (según `apexName`) y los de verificación que pida Vercel. */
-function dnsRows(domain: string, v: VercelDomainResult): DnsRow[] {
-  const suggested = suggestedDnsRecord(domain, v.apexName)
-  return [...(suggested ? [suggested] : []), ...(v.verification ?? []).map((r) => ({ type: r.type, name: r.domain, value: r.value }))]
-}
-
 /** Suspende o activa el cliente (`super_set_tenant_status`). */
 export async function setTenantStatus(tenantId: unknown, status: unknown): Promise<TenantDetailResult> {
   await requireSuperadmin()
@@ -78,7 +71,7 @@ export async function setTenantStatus(tenantId: unknown, status: unknown): Promi
   return { ok: true, message: `${status === 'suspended' ? 'Cliente suspendido' : 'Cliente activado'}; ${CACHE_NOTE}.` }
 }
 
-/** Agrega un dominio (`super_add_domain`) y lo da de alta en Vercel. */
+/** Agrega un dominio (`super_add_domain`) y lo da de alta en Vercel (con su `www.` si es un dominio raíz). */
 export async function addDomain(tenantId: unknown, input: unknown): Promise<TenantDetailResult> {
   await requireSuperadmin()
   const id = uuid.safeParse(tenantId)
@@ -99,15 +92,16 @@ export async function addDomain(tenantId: unknown, input: unknown): Promise<Tena
   }
   changed(id.data)
 
-  const vercel = await addVercelDomain(domain)
-  const dns = vercel.status === 'added' || vercel.status === 'exists' ? dnsRows(domain, vercel) : []
+  const { main, www } = await addVercelDomainWithWww(domain)
+  const dns = main.status === 'added' || main.status === 'exists' ? vercelDnsRows(domain, main, www) : []
   // El dominio ya quedó en la base: un error de Vercel se devuelve como aviso (no como éxito).
-  return { ok: true, ...addDomainOutcome(domain, vercel), domain, dns }
+  return { ok: true, ...addDomainOutcome(domain, main, www && { domain: www.domain, ...www.result }), domain, dns }
 }
 
 /**
- * Comprueba el dominio en Vercel y guarda el resultado (`super_mark_domain_verified`): verificado si Vercel
- * lo da por verificado; si no, se marca sin verificar y se muestran los registros pendientes.
+ * Comprueba el dominio en Vercel: si Vercel lo da por verificado se guarda (`super_mark_domain_verified`). Un
+ * "aún no verificado" (puede ser pasajero) nunca desmarca un dominio ya verificado: no se escribe nada y se
+ * muestran los registros pendientes.
  */
 export async function verifyDomain(tenantId: unknown, domainId: unknown): Promise<TenantDetailResult> {
   await requireSuperadmin()
@@ -122,13 +116,14 @@ export async function verifyDomain(tenantId: unknown, domainId: unknown): Promis
   }
   if (vercel.status !== 'exists') return { ok: false, error: vercel.message ?? 'No se pudo comprobar en Vercel.' }
 
-  const verified = vercel.verified === true
+  if (vercel.verified !== true) {
+    return { ok: false, error: `Vercel aún no verifica ${d.domain}. Revisa los registros DNS.`, dns: vercelDnsRows(d.domain, vercel) }
+  }
   const supabase = await createServerSupabase()
-  const { error } = await supabase.rpc('super_mark_domain_verified', { p_domain_id: d.id, p_verified: verified })
+  const { error } = await supabase.rpc('super_mark_domain_verified', { p_domain_id: d.id, p_verified: true })
   if (error) return rpcFailure('super_mark_domain_verified', error)
   refresh()
-  if (verified) return { ok: true, message: `${d.domain} verificado.` }
-  return { ok: false, error: `Vercel aún no verifica ${d.domain}. Revisa los registros DNS.`, dns: dnsRows(d.domain, vercel) }
+  return { ok: true, message: `${d.domain} verificado.` }
 }
 
 /** Marca el dominio como principal (`super_set_primary_domain`). */
@@ -145,7 +140,7 @@ export async function setPrimaryDomain(tenantId: unknown, domainId: unknown): Pr
   return { ok: true, message: `${d.domain} es ahora el dominio principal.` }
 }
 
-/** Quita un dominio (`super_remove_domain`: nunca el único ni el principal) y lo quita de Vercel. */
+/** Quita un dominio (`super_remove_domain`: nunca el único ni el principal) y lo quita de Vercel (con su `www.`). */
 export async function removeDomain(tenantId: unknown, domainId: unknown): Promise<TenantDetailResult> {
   await requireSuperadmin()
   const loaded = await loadTenant(tenantId)
@@ -160,7 +155,7 @@ export async function removeDomain(tenantId: unknown, domainId: unknown): Promis
     return rpcFailure('super_remove_domain', error)
   }
   changed(loaded.tenant.id)
-  const vercel = await removeVercelDomain(d.domain)
+  const vercel = await removeVercelDomainWithWww(d.domain)
   const vercelText =
     vercel.status === 'error' ? ` No se pudo quitar de Vercel: quítalo a mano. ${vercel.message ?? ''}`.trimEnd() : ''
   return { ok: true, message: `Dominio ${d.domain} quitado.${vercelText} ${capitalize(CACHE_NOTE)}.` }

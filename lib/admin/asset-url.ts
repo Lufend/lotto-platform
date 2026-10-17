@@ -30,3 +30,17 @@ export function isPublicAssetUrl(url: string, tenantId?: string): boolean {
 
 /** Esquema zod de una URL de imagen del bucket propio (el tenant lo comprueba la Server Action con `isPublicAssetUrl(url, tenantId)`). */
 export const publicAssetUrl = z.string().refine((u) => isPublicAssetUrl(u), ASSET_URL_MESSAGE)
+
+/**
+ * Como `publicAssetUrl`, pero acepta tal cual los valores de `kept` (los ya guardados): solo se valida una
+ * imagen que CAMBIA. Así una URL antigua o de otro proyecto no impide volver a guardar el formulario
+ * (misma regla en SQL: `panel_j_asset_url_kept`, 0031).
+ */
+export function keptOrPublicAssetUrl(kept: readonly (string | null)[]) {
+  return z.string().refine((u) => kept.includes(u) || isPublicAssetUrl(u), ASSET_URL_MESSAGE)
+}
+
+/** `true` si alguna imagen nueva (no está en `kept`) no es del bucket del cliente `tenantId`. */
+export function hasForeignNewImage(values: readonly (string | null)[], kept: readonly (string | null)[], tenantId: string): boolean {
+  return values.some((u) => u !== null && !kept.includes(u) && !isPublicAssetUrl(u, tenantId))
+}

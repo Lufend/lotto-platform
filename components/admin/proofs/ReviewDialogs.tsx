@@ -149,6 +149,16 @@ export function RejectDialog({ proof, onClose }: { proof: ProofView; onClose: ()
               un administrador puede liberarlos.
             </DialogDescription>
           </DialogHeader>
+          {proof.otherPending > 0 ? (
+            <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p>
+                {proof.otherPending === 1
+                  ? `Este contacto tiene otro comprobante pendiente en ${proof.raffle.code}: al rechazar este, también se cerrará (sus boletos vuelven a apartado).`
+                  : `Este contacto tiene ${proof.otherPending} comprobantes pendientes más en ${proof.raffle.code}: al rechazar este, también se cerrarán (sus boletos vuelven a apartado).`}
+              </p>
+              {proof.newerPending ? <p className="mt-1 font-medium">Hay uno más reciente: conviene revisarlo primero.</p> : null}
+            </div>
+          ) : null}
           <FormField id="reject-reason" label="Motivo" hint="El participante verá este motivo en el verificador. Máx 200 caracteres.">
             <Textarea
               id="reject-reason"

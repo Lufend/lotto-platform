@@ -12,7 +12,8 @@ import { clientIpFromHeaders } from '@/lib/request'
 import { inviteRedirectUrl } from '@/lib/admin/config-lists'
 import { recoveryEmailSchema } from '@/lib/admin/recovery'
 import { sendRecovery } from '@/lib/admin/recovery-send'
-import { saveNewPassword, type PasswordState } from '@/lib/admin/accept-server'
+import { confirmAcceptLink, saveNewPassword, type PasswordState } from '@/lib/admin/accept-server'
+import { acceptLinkFromForm } from '@/lib/admin/accept'
 
 export type SuperFormState = { error?: string; email?: string }
 
@@ -72,6 +73,12 @@ export async function superSetPassword(_prev: PasswordState, formData: FormData)
   )
   if (res) return res
   redirect(SUPER_HOME)
+}
+
+/** "Continuar" del enlace de recuperación del superadmin (POST): `verifyOtp`, cookie en `/super` y `/super/aceptar`. */
+export async function superContinueAcceptLink(formData: FormData): Promise<void> {
+  const ok = await confirmAcceptLink(acceptLinkFromForm(formData), '/super', 'super/aceptar')
+  redirect(ok ? SUPER_ACCEPT : `${SUPER_ACCEPT}?e=enlace`)
 }
 
 export type SuperRecoverState = { sent?: boolean; error?: string; email?: string }

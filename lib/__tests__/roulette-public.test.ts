@@ -28,6 +28,14 @@ describe('newestUnseen', () => {
     expect(newestUnseen([d(10, '2026-10-16T00:00:09Z')], drawKey(a))).not.toBeNull()
     expect(newestUnseen([d(10, '2026-10-16T00:00:01Z', 3)], drawKey(a))).not.toBeNull()
   })
+  test('se borró el último giro: el anterior no se vuelve a animar; uno nuevo después sí', () => {
+    expect(newestUnseen([a], drawKey(b))).toBeNull()
+    expect(newestUnseen([], drawKey(b))).toBeNull()
+    const c = d(30, '2026-10-16T00:00:03Z')
+    expect(newestUnseen([c, a], drawKey(b))).toEqual(c)
+    // Sin giros vistos (lista vacía al cargar) cualquier giro es nuevo.
+    expect(newestUnseen([a], '')).toEqual(a)
+  })
 })
 
 test('winnerBannerText', () => {

@@ -8,17 +8,17 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import {
   TENANT_RPC_FIELD_MESSAGES,
-  brandSchema,
+  brandSchemaFor,
   contentIssues,
   contentSchema,
   issuesByKey,
-  tenantPatchSchema,
+  tenantPatchSchemaFor,
 } from '@/lib/admin/schemas'
 import { tenantSettingsWriteSchema } from '@/lib/tenant-settings'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
 import { invalidateTenantPublicData } from '@/lib/admin/cache'
 import { cleanPrivacyHtml } from '@/lib/admin/html-save'
-import { ASSET_URL_MESSAGE, isPublicAssetUrl } from '@/lib/admin/asset-url'
+import { ASSET_URL_MESSAGE, hasForeignNewImage } from '@/lib/admin/asset-url'
 
 export type TenantSaveResult = { ok: true } | { ok: false; error: string; fieldErrors?: Record<string, string> }
 
@@ -31,22 +31,32 @@ const INVALID = 'Revisa los campos marcados.'
  */
 async function saveSection(
   name: string,
-  schema: z.ZodType<Record<string, unknown>>,
+  schema: z.ZodType<Record<string, unknown>> | ((keptLogo: string | null) => z.ZodType<Record<string, unknown>>),
   input: unknown,
   toPatch: (data: Record<string, unknown>) => Record<string, unknown> = (d) => d,
   issues: (error: z.ZodError) => Record<string, string> = issuesByKey,
 ): Promise<TenantSaveResult> {
   const member = await requireMember(['admin', 'superadmin'])
-  const parsed = schema.safeParse(input)
+  const supabase = await createServerSupabase()
+  // Logo ya guardado: pasa sin validar aunque sea una URL antigua (solo se valida si cambia; 0031).
+  let keptLogo: string | null = null
+  if (typeof schema === 'function') {
+    const { data, error } = await supabase.from('tenants').select('logo_url').eq('id', member.tenantId).maybeSingle()
+    if (error) {
+      logApiError(`admin_update_tenant:${name}:read`, error)
+      return { ok: false, error: MESSAGES.internal }
+    }
+    keptLogo = (data as { logo_url: string | null } | null)?.logo_url ?? null
+  }
+  const parsed = (typeof schema === 'function' ? schema(keptLogo) : schema).safeParse(input)
   if (!parsed.success) return { ok: false, error: INVALID, fieldErrors: issues(parsed.error) }
-  const patch = tenantPatchSchema.safeParse(toPatch(parsed.data))
+  const patch = tenantPatchSchemaFor(keptLogo).safeParse(toPatch(parsed.data))
   if (!patch.success) return { ok: false, error: INVALID, fieldErrors: issuesByKey(patch.error) }
-  // Logo: solo del bucket de este cliente (zod ya exigió el bucket del proyecto).
-  if (typeof patch.data.logo_url === 'string' && !isPublicAssetUrl(patch.data.logo_url, member.tenantId)) {
+  // Logo nuevo: solo del bucket de este cliente (zod ya exigió el bucket del proyecto).
+  if (typeof patch.data.logo_url === 'string' && hasForeignNewImage([patch.data.logo_url], [keptLogo], member.tenantId)) {
     return { ok: false, error: INVALID, fieldErrors: { logo_url: ASSET_URL_MESSAGE } }
   }
 
-  const supabase = await createServerSupabase()
   const { error } = await supabase.rpc('admin_update_tenant', { p_tenant_id: member.tenantId, p_patch: patch.data })
   if (error) {
     const { code, field } = rpcFieldError(error)
@@ -66,7 +76,7 @@ async function saveSection(
 
 /** Marca: nombre, logo, color y texto oscuro. */
 export async function saveBrand(input: unknown): Promise<TenantSaveResult> {
-  return saveSection('brand', brandSchema, input, (d) => ({ ...d, name: String(d.name).trim() }))
+  return saveSection('brand', brandSchemaFor, input, (d) => ({ ...d, name: String(d.name).trim() }))
 }
 
 /** Contenido: contacto, redes, aviso de pago, FAQ (lista completa), aviso de privacidad y estados. */

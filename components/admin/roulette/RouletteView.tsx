@@ -17,13 +17,13 @@ import {
   type LookupResult,
   type SpinResult,
 } from '@/lib/admin/actions/roulette'
-import { targetRotation, validWinnerKey } from '@/lib/admin/roulette-wheel'
+import { targetRotation, validWinnerKey } from '@/lib/domain/roulette-wheel'
 import type { Holder, RouletteRaffle } from '@/lib/admin/roulette'
 import { MESSAGES } from '@/lib/domain/messages'
 import { formatNumber } from '@/lib/domain/opportunities'
 import { formatPhone } from '@/lib/domain/phone'
 import { SIGNS, signName } from '@/lib/domain/signs'
-import { RouletteWheel } from './RouletteWheel'
+import { RouletteWheel } from '@/components/shared/RouletteWheel'
 
 type PhoneFormat = 'north' | 'center'
 type SpinOk = Extract<SpinResult, { ok: true }>
@@ -50,9 +50,29 @@ function label(number: number, sign: number, digits: number) {
   return s ? `${formatNumber(number, digits)} · ${s}` : formatNumber(number, digits)
 }
 
-function HolderLines({ holder, masked, phoneFormat }: { holder: Holder; masked?: string; phoneFormat: PhoneFormat }) {
+function HolderLines({
+  holder,
+  masked,
+  contactDeleted,
+  phoneFormat,
+}: {
+  holder: Holder
+  masked?: string
+  /** Solo si el giro ya no tiene contacto (`contact_id` null). */
+  contactDeleted: boolean
+  phoneFormat: PhoneFormat
+}) {
   if (!holder) {
-    return <p className="text-sm text-neutral-600">{masked ? `${masked} (contacto eliminado)` : 'Contacto eliminado'}</p>
+    if (contactDeleted) {
+      return <p className="text-sm text-neutral-600">{masked ? `${masked} (contacto eliminado)` : 'Contacto eliminado'}</p>
+    }
+    // No se pudieron leer los datos completos (error de lectura): se muestra lo que hay, sin decir "eliminado".
+    return (
+      <p className="text-sm text-neutral-600">
+        {masked ? `${masked} ` : ''}
+        <span className="text-xs">(no se pudieron leer los datos del contacto)</span>
+      </p>
+    )
   }
   return (
     <div className="space-y-0.5">
@@ -72,12 +92,15 @@ export function RouletteView({ raffle, phoneFormat }: { raffle: RouletteRaffle; 
   const [result, setResult] = useState<SpinOk | null>(null)
   const [spinError, setSpinError] = useState<string | null>(null)
   const [image, setImage] = useState<string | null>(raffle.winner_image)
-  const [busy, start] = useTransition()
+  // Un indicador por acción: GIRAR solo gira con su giro; cada "Registrar" con el suyo.
+  const [spinBusy, startSpin] = useTransition()
+  const [registerBusy, startRegister] = useTransition()
+  const [registering, setRegistering] = useState<'roulette' | 'lottery' | null>(null)
 
   const spin = () => {
     setSpinError(null)
     setResult(null)
-    start(async () => {
+    startSpin(async () => {
       let res: SpinResult
       try {
         res = await spinRoulette(raffle.id)
@@ -103,7 +126,8 @@ export function RouletteView({ raffle, phoneFormat }: { raffle: RouletteRaffle; 
   }
 
   const register = (number: number, sign: number, source: 'roulette' | 'lottery') => {
-    start(async () => {
+    setRegistering(source)
+    startRegister(async () => {
       try {
         const res = await setWinner(raffle.id, number, sign, source, image)
         if (!res.ok) {
@@ -118,7 +142,8 @@ export function RouletteView({ raffle, phoneFormat }: { raffle: RouletteRaffle; 
   }
 
   const centerText = result && !spinning ? formatNumber(result.number, raffle.digits) : undefined
-  const disabled = busy || spinning
+  const disabled = spinBusy || registerBusy || spinning
+  const registeringFrom = registerBusy ? registering : null
 
   return (
     <div className="space-y-6">
@@ -135,7 +160,7 @@ export function RouletteView({ raffle, phoneFormat }: { raffle: RouletteRaffle; 
           <RouletteWheel rotation={rotation} spinning={spinning} reducedMotion={reducedMotion} onSettled={settled} center={centerText} />
           <div className="flex justify-center">
             <Button type="button" size="lg" className="h-11 px-8 text-base font-bold tracking-wide" onClick={spin} disabled={disabled}>
-              {spinning || (busy && !result) ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              {spinning || spinBusy ? <Loader2 className="animate-spin" aria-hidden /> : null}
               GIRAR
             </Button>
           </div>
@@ -150,9 +175,9 @@ export function RouletteView({ raffle, phoneFormat }: { raffle: RouletteRaffle; 
                 Número elegido (entre {result.totalPaid} {result.totalPaid === 1 ? 'boleto pagado' : 'boletos pagados'})
               </p>
               <p className="text-3xl font-bold tabular-nums">{label(result.number, result.sign, raffle.digits)}</p>
-              <HolderLines holder={result.holder} masked={result.holderMasked} phoneFormat={phoneFormat} />
+              <HolderLines holder={result.holder} masked={result.holderMasked} contactDeleted={result.contactDeleted} phoneFormat={phoneFormat} />
               <Button type="button" onClick={() => register(result.number, result.sign, 'roulette')} disabled={disabled}>
-                <Trophy aria-hidden />
+                {registeringFrom === 'roulette' ? <Loader2 className="animate-spin" aria-hidden /> : <Trophy aria-hidden />}
                 Registrar como ganador
               </Button>
             </div>
@@ -160,7 +185,13 @@ export function RouletteView({ raffle, phoneFormat }: { raffle: RouletteRaffle; 
         </section>
 
         <div className="space-y-6">
-          <LotterySection raffle={raffle} phoneFormat={phoneFormat} disabled={disabled} onRegister={(n, s) => register(n, s, 'lottery')} />
+          <LotterySection
+            raffle={raffle}
+            phoneFormat={phoneFormat}
+            disabled={disabled}
+            registering={registeringFrom === 'lottery'}
+            onRegister={(n, s) => register(n, s, 'lottery')}
+          />
           <WinnerImage url={image} onChange={setImage} />
         </div>
       </div>
@@ -247,11 +278,13 @@ function LotterySection({
   raffle,
   phoneFormat,
   disabled,
+  registering,
   onRegister,
 }: {
   raffle: RouletteRaffle
   phoneFormat: PhoneFormat
   disabled: boolean
+  registering: boolean
   onRegister: (number: number, sign: number) => void
 }) {
   const id = useId()
@@ -350,7 +383,7 @@ function LotterySection({
         <div role="region" aria-label="Boleto encontrado" className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
           <p className="text-2xl font-bold tabular-nums">{label(found.number, found.sign, raffle.digits)}</p>
           {found.status === 'paid' ? (
-            <HolderLines holder={found.holder} phoneFormat={phoneFormat} />
+            <HolderLines holder={found.holder} contactDeleted={false} phoneFormat={phoneFormat} />
           ) : (
             <div className="space-y-0.5">
               <p className="font-semibold">Número no vendido</p>
@@ -360,7 +393,7 @@ function LotterySection({
             </div>
           )}
           <Button type="button" onClick={() => onRegister(found.number, found.sign)} disabled={disabled}>
-            <Trophy aria-hidden />
+            {registering ? <Loader2 className="animate-spin" aria-hidden /> : <Trophy aria-hidden />}
             Registrar
           </Button>
         </div>

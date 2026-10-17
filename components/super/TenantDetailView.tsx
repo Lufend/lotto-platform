@@ -119,6 +119,7 @@ export function TenantDetailView({ tenant, siteUrl, panelUrl }: { tenant: Tenant
               : `El sitio de ${tenant.name} mostrará "Sitio en mantenimiento" y su panel no podrá hacer cambios; ${CACHE_NOTE}.`
           }
           confirmLabel={suspended ? 'Activar' : 'Suspender'}
+          destructive={!suspended}
           successMessage={suspended ? 'Cliente activado' : 'Cliente suspendido'}
           onConfirm={async () => {
             const res = await setTenantStatus(tenant.id, suspended ? 'active' : 'suspended')

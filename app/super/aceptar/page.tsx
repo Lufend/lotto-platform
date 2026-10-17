@@ -1,11 +1,11 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
-import { redirect } from 'next/navigation'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { INVITE_COOKIE, parseAcceptLink } from '@/lib/admin/accept'
 import { checkSuperadmin } from '@/lib/super/session'
-import { superSetPassword } from '@/lib/super/actions/auth'
+import { superContinueAcceptLink, superSetPassword } from '@/lib/super/actions/auth'
+import { ContinueLinkForm } from '@/components/admin/ContinueLinkForm'
 import { SUPER_LOGIN, SUPER_RECOVER } from '@/lib/super/paths'
 import { AuthCardSkeleton, AuthFrame } from '@/components/admin/AuthCard'
 import { InvalidLink } from '@/components/admin/InvalidLink'
@@ -15,8 +15,8 @@ import { SuperAuthCard } from '@/components/super/SuperAuthCard'
 export const metadata: Metadata = { title: 'Define tu contraseña' }
 
 /**
- * Destino del enlace de recuperación del superadmin (`{{ .RedirectTo }}?token_hash=…&type=recovery`): se canjea
- * en `/super/aceptar/confirmar`. Con sesión, cookie `invite_verified` (≤ 15 min, mismo usuario) y membresía
+ * Destino del enlace de recuperación del superadmin (`{{ .RedirectTo }}?token_hash=…&type=recovery`). El GET no
+ * consume el enlace: muestra "Continuar", cuyo POST (`superContinueAcceptLink`) lo canjea con `verifyOtp`. Con sesión, cookie `invite_verified` (≤ 15 min, mismo usuario) y membresía
  * superadmin → formulario de contraseña.
  */
 export default function SuperAcceptPage({ searchParams }: PageProps<'/super/aceptar'>) {
@@ -33,7 +33,14 @@ async function AcceptCard({ searchParams }: { searchParams: PageProps<'/super/ac
   const sp = await searchParams
   const params = new URLSearchParams()
   for (const [k, v] of Object.entries(sp)) if (typeof v === 'string') params.set(k, v)
-  if (parseAcceptLink(params)) redirect(`/super/aceptar/confirmar?${params.toString()}`)
+  const link = parseAcceptLink(params)
+  if (link) {
+    return (
+      <SuperAuthCard title="Define tu contraseña">
+        <ContinueLinkForm action={superContinueAcceptLink} tokenHash={link.tokenHash} type={link.type} />
+      </SuperAuthCard>
+    )
+  }
 
   const supabase = await createServerSupabase()
   const { data } = await supabase.auth.getUser()

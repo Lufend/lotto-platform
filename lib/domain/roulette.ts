@@ -19,13 +19,18 @@ export function drawKey(d: PublicDraw): string {
 }
 
 /**
- * Giro nuevo a animar: el más reciente si difiere del último visto. Con `seenKey` null (primera carga)
- * no se anima nada: se muestra el último giro tal cual.
+ * Giro nuevo a animar: el más reciente si difiere del último visto y no es más antiguo que él. Con `seenKey`
+ * null (primera carga) no se anima nada: se muestra el último giro tal cual. Si se borra el último giro, el más
+ * reciente pasa a ser uno anterior (`created_at` menor): no es nuevo y no se vuelve a animar.
  */
 export function newestUnseen(draws: PublicDraw[], seenKey: string | null): PublicDraw | null {
   const latest = draws[0]
   if (!latest || seenKey === null) return null
-  return drawKey(latest) === seenKey ? null : latest
+  if (drawKey(latest) === seenKey) return null
+  const seenAt = Date.parse(seenKey.split('|')[0])
+  const latestAt = Date.parse(latest.created_at)
+  if (!Number.isNaN(seenAt) && !Number.isNaN(latestAt) && latestAt < seenAt) return null
+  return latest
 }
 
 /** Texto del banner de ganador: "GANADOR: 01234 — JUA*** PÉR***" (sin nombre → solo el número). */

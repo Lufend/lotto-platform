@@ -34,17 +34,23 @@ export function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`)
 }
 
+/** Quita acentos y diéresis (`PÉREZ` → `PEREZ`, `ñ` → `n`), como `unaccent` en la columna `contacts.search_name`. */
+export function stripAccents(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}+/gu, '').normalize('NFC')
+}
+
 /**
  * Búsqueda: un teléfono válido → coincidencia exacta; si no, palabras para nombre/apellido. Cada palabra debe
  * aparecer en el nombre o en el apellido (AND entre palabras): "juan pérez" encuentra a JUAN PÉREZ aunque estén
- * en columnas distintas. Las palabras salen escapadas para ILIKE (`50%` busca "50%", no "50…"). Se quitan los
- * separadores de la sintaxis de filtros de PostgREST (`,()"`) y `*` (comodín de PostgREST).
+ * en columnas distintas. Sin acentos: las palabras se comparan con `contacts.search_name` (nombre y apellido con
+ * `unaccent`, 0031), así "perez" encuentra a PÉREZ. Las palabras salen escapadas para ILIKE (`50%` busca "50%",
+ * no "50…"). Se quitan los separadores de la sintaxis de filtros de PostgREST (`,()"`) y `*` (comodín de PostgREST).
  */
 export function contactSearch(q: string): { phone: string } | { tokens: string[] } | null {
   if (!q) return null
   const phone = normalizePhone(q)
   if (phone) return { phone }
-  const words = [...new Set(q.replace(/[,()"*]/g, ' ').trim().split(/\s+/).filter(Boolean))]
+  const words = [...new Set(stripAccents(q).replace(/[,()"*]/g, ' ').trim().split(/\s+/).filter(Boolean))]
   return words.length ? { tokens: words.slice(0, MAX_SEARCH_TOKENS).map(escapeLike) } : null
 }
 

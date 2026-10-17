@@ -30,8 +30,10 @@ export type DrawRow = {
   number: number
   sign: number
   holderMasked: string
-  /** null si el contacto ya no existe. */
+  /** null si el contacto ya no existe o no se pudo leer. */
   holder: Holder
+  /** true solo si el giro ya no tiene contacto (`contact_id` null: se borró). */
+  contactDeleted: boolean
   createdAt: string
 }
 
@@ -89,14 +91,17 @@ export async function readHolders(supabase: SessionClient, tenantId: string, ids
   return out
 }
 
-/** Titular (completo) del boleto de un giro, o null si el contacto ya no existe. */
-export async function readDrawHolder(tenantId: string, drawId: string): Promise<Holder> {
+/**
+ * Titular (completo) del boleto de un giro. `contactDeleted` solo si el giro ya no tiene contacto
+ * (`contact_id` null). Un error de lectura se lanza (no se confunde con "contacto eliminado").
+ */
+export async function readDrawHolder(tenantId: string, drawId: string): Promise<{ holder: Holder; contactDeleted: boolean }> {
   const supabase = await createServerSupabase()
   const { data, error } = await supabase.from('roulette_draws').select('contact_id').eq('tenant_id', tenantId).eq('id', drawId).maybeSingle()
   if (error) throw new Error(`No se pudo leer el giro: ${error.code ?? 'error'}`)
   const contactId = (data as { contact_id: string | null } | null)?.contact_id
-  if (!contactId) return null
-  return (await readHolders(supabase, tenantId, [contactId])).get(contactId) ?? null
+  if (!contactId) return { holder: null, contactDeleted: true }
+  return { holder: (await readHolders(supabase, tenantId, [contactId])).get(contactId) ?? null, contactDeleted: false }
 }
 
 /** Últimos giros de la rifa (más reciente primero) con el titular completo cuando el contacto existe. */
@@ -118,6 +123,7 @@ export async function listDraws(tenantId: string, raffleId: string, limit = 50):
     sign: Number(r.sign),
     holderMasked: r.holder_masked,
     holder: r.contact_id ? (holders.get(r.contact_id) ?? null) : null,
+    contactDeleted: r.contact_id === null,
     createdAt: r.created_at,
   }))
 }

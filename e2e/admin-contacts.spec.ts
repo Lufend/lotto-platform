@@ -121,6 +121,19 @@ test.describe('admin', () => {
     const [c1] = await sql`select name from contacts where tenant_id = ${tenantId} and phone = ${PHONE}`
     expect(c1.name).toBe('PRUEBA EDITADA')
 
+    // Búsqueda sin acentos (`search_name` con unaccent, 0031): "perez" encuentra a PÉREZ, y "pérez" también.
+    await form.getByLabel('Nombre').fill('Prueba Pérez')
+    await form.getByRole('button', { name: 'Guardar' }).click()
+    await expect
+      .poll(async () => (await sql`select name from contacts where tenant_id = ${tenantId} and phone = ${PHONE}`)[0]?.name)
+      .toBe('PRUEBA PÉREZ')
+    for (const q of ['perez', 'PÉREZ', 'prueba perez participante']) {
+      await page.goto(`/admin/participantes?q=${encodeURIComponent(q)}`)
+      await expect(page.getByRole('row').filter({ hasText: phoneText }), q).toHaveCount(1)
+    }
+    await page.goto(`/admin/participantes/${PHONE}`)
+    await expect(page.getByRole('heading', { name: phoneText, level: 1 })).toBeVisible()
+
     // Bloquear (con confirmación).
     await page.getByRole('button', { name: 'Bloquear', exact: true }).click()
     const dlg = page.getByRole('dialog', { name: 'Bloquear participante' })

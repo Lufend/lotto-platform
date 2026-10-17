@@ -33,23 +33,34 @@ export const REMOVE_DOMAIN_ERRORS: Record<string, string> = {
   primary: 'No se puede quitar el dominio principal: primero marca otro como principal.',
 }
 
+type VercelStatus = { status: 'added' | 'exists' | 'skipped' | 'error'; message?: string }
+
+const why = (v: VercelStatus) => (v.message ?? 'sin detalle').trim().replace(/\.+$/, '')
+
 /**
  * Texto tras agregar un dominio (ya guardado en la base) según el resultado de Vercel. Un `error` de Vercel
- * es un aviso (`warning`), nunca un éxito: el dominio existe en la base pero Vercel no lo sirve todavía.
+ * (del dominio o de su variante `www.`) es un aviso (`warning`), nunca un éxito.
  */
 export function addDomainOutcome(
   domain: string,
-  vercel: { status: 'added' | 'exists' | 'skipped' | 'error'; message?: string },
+  vercel: VercelStatus,
+  www: ({ domain: string } & VercelStatus) | null = null,
 ): { message: string } | { warning: string } {
   const cache = `${CACHE_NOTE.charAt(0).toUpperCase()}${CACHE_NOTE.slice(1)}.`
   if (vercel.status === 'error') {
-    const why = (vercel.message ?? 'sin detalle').trim().replace(/\.+$/, '')
-    return { warning: `Dominio ${domain} agregado, pero Vercel respondió con error: ${why}. Reintenta la verificación.` }
+    return { warning: `Dominio ${domain} agregado, pero Vercel respondió con error: ${why(vercel)}. Reintenta la verificación.` }
+  }
+  if (www?.status === 'error') {
+    return {
+      warning: `Dominio ${domain} agregado en Vercel, pero ${www.domain} no: ${why(www)}. Agrégalo a mano en Vercel (redirigir a ${domain}).`,
+    }
   }
   const vercelText =
     vercel.status === 'skipped'
       ? 'Vercel no está configurado en este entorno: agrégalo a mano en Vercel → Settings → Domains.'
-      : 'Agregado en Vercel.'
+      : www
+        ? `Agregado en Vercel, también ${www.domain} (redirige a ${domain}).`
+        : 'Agregado en Vercel.'
   return { message: `Dominio ${domain} agregado. ${vercelText} ${cache}` }
 }
 

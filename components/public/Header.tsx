@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { getTenant } from '@/lib/tenant'
-import { getTenantConfig, listPublicRaffles, pickCurrentRaffle } from '@/lib/public-data'
+import { getTenantConfig, listPublicRaffles, pickOpenRaffle } from '@/lib/public-data'
 import { Logo } from './Logo'
 import { CheckIcon } from './Icons'
 
@@ -10,7 +10,8 @@ const linkClass = 'flex-1 text-xs font-bold uppercase leading-tight text-brand-t
 export async function Header() {
   const tenant = await getTenant()
   const [config, raffles] = await Promise.all([getTenantConfig(tenant.id), listPublicRaffles(tenant.id)])
-  const latest = pickCurrentRaffle(raffles)
+  // Igual que el inicio: "SUBE TU PAGO" solo con una rifa abierta (con solo rifas cerradas no aparece).
+  const latest = pickOpenRaffle(raffles)
   const showProof = latest !== null && config.settings.proof_upload_enabled
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b-4 border-brand bg-white shadow-sm">

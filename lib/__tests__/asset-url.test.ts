@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { isPublicAssetUrl, publicAssetUrl } from '../admin/asset-url'
+import { hasForeignNewImage, isPublicAssetUrl, keptOrPublicAssetUrl, publicAssetUrl } from '../admin/asset-url'
+import { brandSchemaFor, emptyRaffle, raffleSchemaFor } from '../admin/schemas'
 
 const T = '11111111-2222-4333-8444-555555555555'
 const OTHER = '99999999-2222-4333-8444-555555555555'
@@ -51,4 +52,31 @@ test('publicAssetUrl (zod) usa la misma regla', () => {
   const r = publicAssetUrl.safeParse('https://x.test/a.png')
   expect(r.success).toBe(false)
   expect(r.error?.issues[0].message).toMatch(/Sube la imagen/)
+})
+
+describe('solo se validan las imágenes que cambian', () => {
+  const LEGACY = 'https://legacy.test/premio.jpg'
+
+  test('keptOrPublicAssetUrl: el valor guardado pasa; otro externo no', () => {
+    const z = keptOrPublicAssetUrl([LEGACY, null])
+    expect(z.safeParse(LEGACY).success).toBe(true)
+    expect(z.safeParse(url()).success).toBe(true)
+    expect(z.safeParse('https://x.test/otra.png').success).toBe(false)
+  })
+
+  test('hasForeignNewImage: solo las nuevas deben ser del cliente', () => {
+    expect(hasForeignNewImage([LEGACY, url()], [LEGACY], T)).toBe(false)
+    expect(hasForeignNewImage([LEGACY, url(OTHER)], [LEGACY], T)).toBe(true)
+    expect(hasForeignNewImage([null], [null], T)).toBe(false)
+    expect(hasForeignNewImage([LEGACY], [], T)).toBe(true)
+  })
+
+  test('raffleSchemaFor / brandSchemaFor: URLs antiguas guardadas no bloquean el guardado', () => {
+    const base = { ...emptyRaffle(), code: 'X1', name: 'X', title: 'X', prize_images: [LEGACY, url()], ticket_prize_image: LEGACY }
+    expect(raffleSchemaFor({ prize_images: [LEGACY], ticket_prize_image: LEGACY }).safeParse(base).success).toBe(true)
+    expect(raffleSchemaFor({ prize_images: [], ticket_prize_image: null }).safeParse(base).success).toBe(false)
+    const brand = { name: 'X', logo_url: LEGACY, brand_color: '#CB3C35', invert_color: false }
+    expect(brandSchemaFor(LEGACY).safeParse(brand).success).toBe(true)
+    expect(brandSchemaFor(null).safeParse(brand).success).toBe(false)
+  })
 })

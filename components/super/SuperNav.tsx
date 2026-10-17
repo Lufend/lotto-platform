@@ -25,7 +25,7 @@ export function SuperNav() {
             href={item.href}
             aria-current={active ? 'page' : undefined}
             className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
-              active ? 'bg-brand-soft font-semibold text-brand' : 'text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900'
+              active ? 'bg-brand-soft font-semibold text-brand-text' : 'text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900'
             }`}
           >
             {item.label}

@@ -23,7 +23,7 @@ Migraciones aplicadas en staging: `0022_roulette_winners`, `0023_roulette_fixes`
 ## Pendientes
 
 ### Antes del primer cliente real (Plan 5 Task 9)
-- Agregar también la variante `www.` del dominio en Vercel (la app la normaliza, pero Vercel solo recibe el dominio sin `www.`).
+- ~~Agregar también la variante `www.` del dominio en Vercel~~ (Plan 5 Task 7b: se agrega sola para dominios raíz).
 - Registrar `https://<dominio>/admin/aceptar` en Redirect URLs de Supabase por cada cliente.
 
 ### Plan 5 — pruebas (Task 4)
@@ -38,6 +38,8 @@ Migraciones aplicadas en staging: `0022_roulette_winners`, `0023_roulette_fixes`
 - Páginas del panel de un cliente recién suspendido fallan durante la ventana de 60 s.
 
 ### Plan 5 — pulido (Task 7)
+> Resuelto en Plan 5 Task 7b (`0031_pulido.sql`), salvo "imagen del ganador solo al volver a registrar" e
+> "imágenes subidas sin usar" (ver `purge-orphan-images`, Task 2). Detalle en el reporte de la Task 7b.
 - La ruleta pública importa el componente del panel (mover a carpeta compartida); repetición del giro anterior si se borra el último.
 - Un solo indicador de carga para GIRAR y Registrar; mensaje de `invalid_input` igual para girar/quitar.
 - "(contacto eliminado)" cuando falla la lectura del titular; imagen del ganador solo al volver a registrar; imágenes subidas sin usar.

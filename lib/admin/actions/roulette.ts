@@ -9,7 +9,7 @@ import { invalidateTenantPublicData } from '@/lib/admin/cache'
 import { ImageUploadError, uploadPublicImage } from '@/lib/admin/images'
 import { isPublicAssetUrl } from '@/lib/admin/asset-url'
 import { getRouletteRaffle, lookupTicket, readDrawHolder, type Holder, type RouletteRaffle, type TicketLookup } from '@/lib/admin/roulette'
-import { validWinnerKey, type WinnerSource } from '@/lib/admin/roulette-wheel'
+import { validWinnerKey, type WinnerSource } from '@/lib/domain/roulette-wheel'
 
 /**
  * Acciones de "Ruleta y ganadores" (solo admin/superadmin). El giro lo decide el servidor
@@ -20,7 +20,19 @@ import { validWinnerKey, type WinnerSource } from '@/lib/admin/roulette-wheel'
 type Fail = { ok: false; error: string }
 
 export type SpinResult =
-  | { ok: true; drawId: string; number: number; sign: number; holderMasked: string; holder: Holder; totalPaid: number }
+  | {
+      ok: true
+      drawId: string
+      number: number
+      sign: number
+      holderMasked: string
+      holder: Holder
+      /** El giro no tiene contacto (`contact_id` null). */
+      contactDeleted: boolean
+      /** No se pudo leer el titular completo (se muestra el enmascarado). */
+      holderError: boolean
+      totalPaid: number
+    }
   | Fail
 
 export type SetWinnerResult = { ok: true; sold: boolean; winnerTicket: string; winnerName: string } | Fail
@@ -30,6 +42,8 @@ export type LookupResult = ({ ok: true } & TicketLookup) | Fail
 export type UploadWinnerImageResult = { ok: true; url: string } | Fail
 
 const NO_PAID = 'Esta rifa todavía no tiene boletos pagados.'
+const SPIN_RETRY = 'Los boletos pagados cambiaron durante el giro. Vuelve a girar.'
+const BAD_KEY = 'Revisa el número y el signo.'
 
 async function context(raffleId: unknown): Promise<{ member: MemberContext; raffle: RouletteRaffle } | Fail> {
   const member = await requireMember(['admin', 'superadmin'])
@@ -43,11 +57,14 @@ async function context(raffleId: unknown): Promise<{ member: MemberContext; raff
   }
 }
 
-function rpcFailure(name: string, error: { code?: string; message?: string }): Fail {
-  if (error.message?.trim() === 'no_paid_tickets') return { ok: false, error: NO_PAID }
+/** Fallo de la RPC; `invalidInput` = texto de `invalid_input` propio de la acción (por defecto el genérico). */
+function rpcFailure(name: string, error: { code?: string; message?: string }, invalidInput: string = MESSAGES.invalid_input): Fail {
+  const msg = error.message?.trim()
+  if (msg === 'no_paid_tickets') return { ok: false, error: NO_PAID }
+  if (msg === 'spin_retry') return { ok: false, error: SPIN_RETRY }
   const code = rpcErrorCode(error)
   if (code === 'internal') logApiError(name, error)
-  return { ok: false, error: code === 'invalid_input' ? 'Revisa el número y el signo.' : MESSAGES[code] }
+  return { ok: false, error: code === 'invalid_input' ? invalidInput : MESSAGES[code] }
 }
 
 /** Gira la ruleta: el servidor elige un boleto pagado al azar y guarda el giro en el historial. */
@@ -59,10 +76,13 @@ export async function spinRoulette(raffleId: string): Promise<SpinResult> {
   if (error) return rpcFailure('admin_roulette_spin', error)
   const d = data as { draw_id: string; number: number; sign: number; holder_masked: string; total_paid: number }
   let holder: Holder = null
+  let contactDeleted = false
+  let holderError = false
   try {
-    holder = await readDrawHolder(ctx.member.tenantId, d.draw_id)
+    ;({ holder, contactDeleted } = await readDrawHolder(ctx.member.tenantId, d.draw_id))
   } catch (err) {
-    // El giro ya quedó guardado: se muestra con el nombre enmascarado.
+    // El giro ya quedó guardado: se muestra con el nombre enmascarado (no como "contacto eliminado").
+    holderError = true
     logApiError('admin_roulette_holder', err)
   }
   // Sin refresh aquí: el cliente refresca el historial cuando la rueda se detiene.
@@ -73,6 +93,8 @@ export async function spinRoulette(raffleId: string): Promise<SpinResult> {
     sign: Number(d.sign),
     holderMasked: d.holder_masked ?? '',
     holder,
+    contactDeleted,
+    holderError,
     totalPaid: Number(d.total_paid),
   }
 }
@@ -81,7 +103,7 @@ export async function spinRoulette(raffleId: string): Promise<SpinResult> {
 export async function lookupWinnerTicket(raffleId: string, number: number, sign: number): Promise<LookupResult> {
   const ctx = await context(raffleId)
   if ('ok' in ctx) return ctx
-  if (!validWinnerKey(ctx.raffle, number, sign)) return { ok: false, error: 'Revisa el número y el signo.' }
+  if (!validWinnerKey(ctx.raffle, number, sign)) return { ok: false, error: BAD_KEY }
   try {
     return { ok: true, ...(await lookupTicket(ctx.member.tenantId, ctx.raffle.id, number, sign)) }
   } catch (err) {
@@ -100,7 +122,7 @@ export async function setWinner(
 ): Promise<SetWinnerResult> {
   const ctx = await context(raffleId)
   if ('ok' in ctx) return ctx
-  if (!validWinnerKey(ctx.raffle, number, sign)) return { ok: false, error: 'Revisa el número y el signo.' }
+  if (!validWinnerKey(ctx.raffle, number, sign)) return { ok: false, error: BAD_KEY }
   if (source !== 'roulette' && source !== 'lottery' && source !== 'manual') return { ok: false, error: MESSAGES.invalid_input }
   const img = typeof image === 'string' && image.trim() ? image.trim() : null
   if (img !== null && !isPublicAssetUrl(img, ctx.member.tenantId)) return { ok: false, error: 'Imagen no válida.' }
@@ -112,7 +134,7 @@ export async function setWinner(
     p_source: source,
     p_image: img,
   })
-  if (error) return rpcFailure('admin_set_winner', error)
+  if (error) return rpcFailure('admin_set_winner', error, BAD_KEY)
   invalidateTenantPublicData(ctx.member.tenantId)
   refresh()
   const d = data as { sold: boolean; winner_ticket: string; winner_name: string }

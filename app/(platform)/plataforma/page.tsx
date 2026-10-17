@@ -76,7 +76,7 @@ export default function PlatformLanding() {
           {email ? (
             <p className="mt-3 text-neutral-600">
               Escríbenos a{' '}
-              <a href={`mailto:${email}`} className="font-medium text-brand underline underline-offset-2">
+              <a href={`mailto:${email}`} className="font-medium text-brand-text underline underline-offset-2">
                 {email}
               </a>{' '}
               y te ayudamos a publicar tu sitio de rifas.

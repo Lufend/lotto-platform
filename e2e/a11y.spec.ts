@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { clearProxyCache, hydrated, storageStatePath } from './admin-helpers'
+import { clearProxyCache, credentials, hasCredentials, hydrated, PLATFORM_URL, storageStatePath, submitLogin } from './admin-helpers'
 import { createSiteTenant, demoTenantId, freeNumbers, newTestSlug, siteUrl, sql } from './db'
 import { lockResource, lockTestPhone, unlockResource, unlockTestPhone } from './phone-lock'
 import { deleteTestTenant } from './platform-helpers'
@@ -8,7 +8,8 @@ import { withTestIp } from './test-ip'
 
 /*
  * Pase de accesibilidad con axe-core: sitio público (inicio, lista, apartado con pago y carga, pagos,
- * verificador, boleto digital, aviso de privacidad, 404, ruleta pública) y panel (todas las secciones). Criterio: 0 violaciones serias o críticas. No se desactiva
+ * verificador, boleto digital, aviso de privacidad, 404, ruleta pública), panel (todas las secciones) y
+ * plataforma (/super: login, métricas, clientes y detalle de un cliente). Criterio: 0 violaciones serias o críticas. No se desactiva
  * ninguna regla. También: objetivos táctiles de la barra de selección ≥ 44 px y foco tras cerrar el modal
  * de apartado.
  *
@@ -283,6 +284,29 @@ test.describe('panel', () => {
       await expectNoSerious(page, `diálogo ${name}`, '[role="dialog"]')
       await page.keyboard.press('Escape')
       await expect(dlg).toHaveCount(0)
+    }
+  })
+})
+
+test.describe('plataforma (superadmin)', () => {
+  test.use({ baseURL: PLATFORM_URL })
+
+  test('login, métricas, clientes y detalle sin violaciones serias', async ({ page }) => {
+    test.skip(!hasCredentials('super'), 'Sin usuarios E2E: ejecuta npm run e2e:users')
+    test.setTimeout(120_000)
+    await page.goto('/super/login')
+    await expect(page.getByRole('heading', { name: 'Iniciar sesión', level: 1 })).toBeVisible()
+    await expectNoSerious(page, '/super/login')
+
+    const { email, password } = credentials('super')
+    await submitLogin(page, email, password)
+    await expect(page).toHaveURL(`${PLATFORM_URL}/super`)
+    // Detalle: el cliente demo (solo lectura).
+    for (const path of ['/super', '/super/clientes', `/super/clientes/${tenantId}`]) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      await expectNoSerious(page, path)
     }
   })
 })

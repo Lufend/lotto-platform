@@ -126,3 +126,60 @@ test.describe('varias rifas activas', () => {
     }
   })
 })
+
+/**
+ * Una sola rifa abierta y solo rifas cerradas, en clientes propios `e2e-<rand>` (no en demo). Con una rifa: la
+ * portada sin rifa lleva "-VER BOLETOS-" a esa rifa y el encabezado "SUBE TU PAGO". Solo cerradas: ninguna
+ * portada lleva a la rifa cerrada y el encabezado, como el inicio, no ofrece "SUBE TU PAGO".
+ * Limpieza: los clientes por id (cascada) en afterAll.
+ */
+test.describe('inicio con una rifa abierta / solo cerradas', () => {
+  test.describe.configure({ mode: 'serial' })
+  let single: { id: string; slug: string; site: string } | null = null
+  let closed: { id: string; slug: string; site: string } | null = null
+
+  async function raffleWithCover(site: { id: string; site: string }, code: string, days: number, linkCover: boolean) {
+    await sql.begin(async (tx) => {
+      const [r] = await tx<{ id: string }[]>`
+        insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, date_mode, draw_date, is_active, is_ready_for_sale)
+        values (${site.id}, ${code}, ${code}, ${`Rifa ${code}`}, 100, 3, 1, 'DATE', now() + make_interval(days => ${days}), true, true)
+        returning id`
+      await tx`insert into raffle_price_packages (tenant_id, raffle_id, qty, total) values (${site.id}, ${r.id}, 1, 59)`
+      // Una portada sin rifa y, si se pide, otra ligada a esta rifa.
+      await tx`insert into covers (tenant_id, image_url, raffle_id, sort_order) values (${site.id}, ${`${site.site}/file.svg`}, null, 1)`
+      if (linkCover) {
+        await tx`insert into covers (tenant_id, image_url, raffle_id, sort_order) values (${site.id}, ${`${site.site}/file.svg`}, ${r.id}, 2)`
+      }
+    })
+  }
+
+  test.beforeAll(async () => {
+    single = await createSiteTenant('Rifas Una E2E')
+    await raffleWithCover(single, 'S001', 30, false)
+    closed = await createSiteTenant('Rifas Cerradas E2E')
+    await raffleWithCover(closed, 'C001', -2, true)
+  })
+
+  test.afterAll(async () => {
+    if (single) await deleteTestTenant(single.id)
+    if (closed) await deleteTestTenant(closed.id)
+  })
+
+  test('una sola rifa: "-VER BOLETOS-" de la portada, VER DISPONIBLES y SUBE TU PAGO llevan a esa rifa', async ({ page }) => {
+    await page.goto(`${single!.site}/`)
+    await expect(page.getByRole('link', { name: '-VER BOLETOS-', exact: true })).toHaveAttribute('href', '/S001-lista')
+    await expect(page.getByRole('link', { name: 'VER DISPONIBLES' })).toHaveAttribute('href', '/S001-lista')
+    await expect(page.getByRole('banner').getByRole('link', { name: 'SUBE TU PAGO' })).toHaveAttribute('href', '/S001-verificador')
+    await expect(page.getByRole('region', { name: 'Rifas activas' })).toHaveCount(0)
+  })
+
+  test('solo rifas cerradas: portadas sin botón a la rifa cerrada; ni el inicio ni el encabezado ofrecen SUBE TU PAGO', async ({ page }) => {
+    await page.goto(`${closed!.site}/`)
+    await expect(page.getByText('Pronto tendremos nuevas rifas')).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Portada 1' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '-VER BOLETOS-' })).toHaveCount(0)
+    await expect(page.locator('a[href="/C001-lista"]')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'SUBE TU PAGO' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'MÉTODOS DE PAGO' })).toBeVisible()
+  })
+})

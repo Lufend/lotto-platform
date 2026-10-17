@@ -8,8 +8,9 @@ import { MESSAGES } from '@/lib/domain/messages'
  * - Cuenta pendiente (invitada sin confirmar) → se reenvía la invitación (GoTrue reenvía a no confirmados)
  *   y se agrega la membresía si faltaba; si el envío falla, no se crea membresía.
  * - Correo nuevo → invitación + membresía; si la membresía falla se borra el usuario recién creado.
- * El texto de éxito es el mismo en todos los casos (`inviteOutcomeResult`): no revela si el correo ya tenía
- * cuenta en la plataforma (ni si es superadmin).
+ * El texto de éxito es el mismo para correo nuevo, cuenta existente y cuenta pendiente (`inviteOutcomeResult`):
+ * no revela si el correo ya tenía cuenta en la plataforma. Un superadmin no se agrega: se avisa que ese correo no
+ * se puede agregar (no se finge un alta que la lista no muestra).
  */
 
 export type ExistingUser = { id: string; active: boolean; superadmin: boolean }
@@ -35,6 +36,8 @@ export type InviteOutcome =
 
 export const ALREADY_MEMBER = 'Ese correo ya tiene acceso a este panel.'
 export const ALREADY_ACTIVE = 'Este usuario ya activó su cuenta; no hace falta reenviar.'
+/** Correo de un superadmin de la plataforma: ya entra a todos los paneles; no se agrega como usuario del cliente. */
+export const NOT_ADDABLE = 'Ese correo no se puede agregar como usuario de este panel.'
 
 export async function decideInvite(email: string, deps: InviteDeps): Promise<{ outcome: InviteOutcome; userId?: string }> {
   const existing = await deps.lookup(email)
@@ -71,16 +74,18 @@ export async function decideResend(
 }
 
 /**
- * Texto de "Invitar" (panel y plataforma). Éxito neutro igual para correo nuevo, cuenta existente, cuenta
- * pendiente y superadmin (al que no se le crea nada); "ya tiene acceso a este panel" solo habla de este cliente.
+ * Texto de "Invitar" (panel y plataforma). Éxito neutro igual para correo nuevo, cuenta existente y cuenta
+ * pendiente; "ya tiene acceso a este panel" solo habla de este cliente. A un superadmin no se le crea nada: error
+ * neutro pero cierto (no dice "tiene acceso" cuando la lista no muestra ninguna fila nueva).
  */
 export function inviteOutcomeResult(outcome: InviteOutcome, email: string): ListActionResult {
   switch (outcome) {
     case 'invited':
     case 'resent':
     case 'added_existing':
-    case 'refused_superadmin':
       return { ok: true, message: inviteDoneMessage(email) }
+    case 'refused_superadmin':
+      return { ok: false, error: NOT_ADDABLE }
     case 'already_member':
       return { ok: false, error: ALREADY_MEMBER }
     case 'invalid_email':

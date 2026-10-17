@@ -1,4 +1,4 @@
-import { contactSearch, escapeLike, MAX_SEARCH_TOKENS } from '@/lib/admin/contact-list'
+import { contactSearch, escapeLike, MAX_SEARCH_TOKENS, stripAccents } from '@/lib/admin/contact-list'
 
 test('escapeLike: %, _ y \\ quedan literales', () => {
   expect(escapeLike('50%')).toBe('50\\%')
@@ -12,7 +12,7 @@ test('contactSearch: teléfono válido → exacto', () => {
 })
 
 test('contactSearch: nombre completo → palabras (AND), sin duplicados', () => {
-  expect(contactSearch('  Juan   Pérez ')).toEqual({ tokens: ['Juan', 'Pérez'] })
+  expect(contactSearch('  Juan   Pérez ')).toEqual({ tokens: ['Juan', 'Perez'] })
   expect(contactSearch('ana ana')).toEqual({ tokens: ['ana'] })
 })
 
@@ -26,4 +26,10 @@ test('contactSearch: comodines escapados; separadores de PostgREST y * se quitan
 test('contactSearch: máximo de palabras', () => {
   const r = contactSearch('a b c d e f g')
   expect(r && 'tokens' in r && r.tokens).toHaveLength(MAX_SEARCH_TOKENS)
+})
+
+test('contactSearch: sin acentos (como unaccent en search_name)', () => {
+  expect(contactSearch('PÉREZ Núñez')).toEqual({ tokens: ['PEREZ', 'Nunez'] })
+  expect(contactSearch('perez pérez')).toEqual({ tokens: ['perez'] })
+  expect(stripAccents('Güémez')).toBe('Guemez')
 })

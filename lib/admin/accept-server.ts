@@ -9,7 +9,8 @@ type CookiePath = '/admin' | '/super'
 
 /**
  * Canjea `token_hash` + `type` (invitación o recuperación) con `verifyOtp` en el servidor: deja la sesión en
- * cookies y la cookie `invite_verified` (15 min, id del usuario) en `path`. true si funcionó.
+ * cookies y la cookie `invite_verified` (15 min, id del usuario) en `path`. true si funcionó. Solo desde el
+ * POST de "Continuar" (Server Action): el GET del enlace nunca lo consume.
  */
 export async function confirmAcceptLink(params: URLSearchParams, path: CookiePath, logName: string): Promise<boolean> {
   const link = parseAcceptLink(params)

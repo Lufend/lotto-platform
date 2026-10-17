@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
-import { hydrated, PLATFORM_URL, submitLogin } from './admin-helpers'
+import { continueLink, hydrated, PLATFORM_URL, submitLogin } from './admin-helpers'
 import { demoTenantId, serviceClient, sql } from './db'
 import { withTestIp } from './test-ip'
 
@@ -87,6 +87,7 @@ test.describe('recuperación (panel)', () => {
     await sql`insert into members (user_id, tenant_id, role, seller_id) values (${id}, ${await demoTenantId()}, 'seller', ${seller.id})`
 
     await page.goto(`/admin/aceptar?token_hash=${encodeURIComponent(tokenHash)}&type=recovery`)
+    await continueLink(page)
     await expect(page).toHaveURL(/\/admin\/aceptar$/)
     const password = await defineNewPassword(page, email)
     await expect(page).toHaveURL(/\/admin$/)
@@ -99,6 +100,7 @@ test.describe('recuperación (panel)', () => {
     // El enlace ya se usó: abrirlo otra vez no da formulario.
     await page.context().clearCookies()
     await page.goto(`/admin/aceptar?token_hash=${encodeURIComponent(tokenHash)}&type=recovery`)
+    await continueLink(page)
     await expect(page).toHaveURL(/\/admin\/aceptar\?e=enlace$/)
     await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
   })
@@ -117,6 +119,8 @@ test.describe('recuperación (plataforma)', () => {
     const { id, email, tokenHash } = await userWithRecoveryLink('super-recupera')
     await sql`insert into members (user_id, tenant_id, role) values (${id}, null, 'superadmin')`
     await page.goto(`/super/aceptar?token_hash=${encodeURIComponent(tokenHash)}&type=recovery`)
+    await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
+    await continueLink(page)
     await expect(page).toHaveURL(/\/super\/aceptar$/)
     await defineNewPassword(page, email)
     await expect(page).toHaveURL(/\/super$/)

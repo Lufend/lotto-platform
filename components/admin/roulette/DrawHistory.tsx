@@ -59,7 +59,8 @@ export function DrawHistory({
                         d.holder.name
                       ) : (
                         <span className="text-neutral-500">
-                          {d.holderMasked || 'Sin nombre'} <span className="text-xs">(contacto eliminado)</span>
+                          {d.holderMasked || 'Sin nombre'}
+                          {d.contactDeleted ? <span className="text-xs"> (contacto eliminado)</span> : null}
                         </span>
                       )}
                     </TableCell>

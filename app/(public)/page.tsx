@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { getTenant } from '@/lib/tenant'
-import { getCovers, getTenantConfig, isRaffleClosed, listPublicRaffles, listWinners, pickCurrentRaffle, type PublicRaffle } from '@/lib/public-data'
+import { getCovers, getTenantConfig, isRaffleClosed, listPublicRaffles, listWinners, pickOpenRaffle, type PublicRaffle } from '@/lib/public-data'
 import { httpsUrlOrNull } from '@/lib/domain/url-params'
 import { CoverCarousel, type CoverItem } from '@/components/public/CoverCarousel'
 import { Faq } from '@/components/public/Faq'
@@ -61,11 +61,12 @@ export default async function HomePage() {
   ])
   const now = new Date()
   const open = raffles.filter((r) => !isRaffleClosed(r, now))
-  // Portada sin rifa (o con una que ya no es pública) → la rifa actual.
-  const current = pickCurrentRaffle(raffles, now)
-  const byId = new Map(raffles.map((r) => [r.id, r.code]))
+  // Portada sin rifa abierta propia (sin rifa, con una que ya no es pública o ya cerrada) → la primera rifa
+  // abierta; sin rifas abiertas, la portada no lleva botón (nunca lleva a una rifa cerrada).
+  const current = pickOpenRaffle(raffles, now)
+  const openById = new Map(open.map((r) => [r.id, r.code]))
   const items = covers.map((c) => {
-    const code = (c.raffle_id ? byId.get(c.raffle_id) : undefined) ?? current?.code
+    const code = (c.raffle_id ? openById.get(c.raffle_id) : undefined) ?? current?.code
     return { id: c.id, raffleId: c.raffle_id, image_url: c.image_url, href: code ? `/${code}-lista` : null }
   })
   const proofUpload = config.settings.proof_upload_enabled

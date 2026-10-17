@@ -22,9 +22,19 @@ export function parseAcceptLink(params: URLSearchParams): AcceptLink {
   return null
 }
 
+/** `token_hash` + `type` del formulario "Continuar" (POST) como parámetros de `parseAcceptLink`. */
+export function acceptLinkFromForm(formData: FormData): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const key of ['token_hash', 'type']) {
+    const v = formData.get(key)
+    if (typeof v === 'string') params.set(key, v)
+  }
+  return params
+}
+
 /**
  * Cookie httpOnly de 15 min que deja definir la contraseña en `/admin/aceptar` (o `/super/aceptar`): la pone
- * la verificación del enlace (`…/aceptar/confirmar`) y la borra el guardado de la contraseña. Su valor es el
+ * la verificación del enlace (el POST de "Continuar" en `…/aceptar`) y la borra el guardado de la contraseña. Su valor es el
  * id del usuario verificado (no sirve para otra cuenta del mismo navegador).
  */
 export const INVITE_COOKIE = 'invite_verified'

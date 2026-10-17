@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
-import { credentials, hydrated, loginAs, storageStatePath, submitLogin } from './admin-helpers'
+import { continueLink, credentials, hydrated, loginAs, storageStatePath, submitLogin } from './admin-helpers'
 import { serviceClient, sql } from './db'
 import { withTestIp } from './test-ip'
 
@@ -44,6 +44,7 @@ test.describe('sin sesión', () => {
     await page.goto('/admin/aceptar')
     await expect(page.getByRole('main').getByRole('alert')).toContainText('El enlace no es válido o ya caducó')
     await page.goto('/admin/aceptar?token_hash=invalido&type=invite')
+    await continueLink(page)
     await expect(page).toHaveURL(/\/admin\/aceptar\?e=enlace$/)
     await expect(page.getByRole('main').getByRole('alert')).toContainText('El enlace no es válido o ya caducó')
   })
@@ -159,9 +160,17 @@ test.describe('invitación', () => {
     return password
   }
 
-  test('enlace con token_hash → define contraseña → entra; luego inicia sesión con ella', async ({ page }) => {
+  test('enlace con token_hash → Continuar → define contraseña → entra; luego inicia sesión con ella', async ({ page, request }) => {
     const { email, tokenHash } = await invite()
-    await page.goto(`/admin/aceptar?token_hash=${encodeURIComponent(tokenHash)}&type=invite`)
+    const link = `/admin/aceptar?token_hash=${encodeURIComponent(tokenHash)}&type=invite`
+    // Un escáner de correo abre el enlace (GET) antes que la persona: no lo consume.
+    const scan = await request.get(link)
+    expect(scan.status()).toBe(200)
+    expect(scan.headers()['set-cookie'] ?? '').not.toContain('invite_verified')
+    await page.goto(link)
+    await expect(page.getByRole('button', { name: 'Continuar' })).toBeVisible()
+    await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
+    await continueLink(page)
     await expect(page).toHaveURL(/\/admin\/aceptar$/)
     const password = await definePassword(page, email)
     // La cookie del enlace se consumió: con la sesión abierta ya no se ofrece cambiar la contraseña.
@@ -184,6 +193,7 @@ test.describe('invitación', () => {
     if (error || !data.user) throw new Error(`generateLink: ${error?.code}`)
     created.push(data.user.id)
     await page.goto(`/admin/aceptar?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=invite`)
+    await continueLink(page)
     await expect(page).toHaveURL(/\/admin\/aceptar$/)
     await expect(page.getByRole('main').getByRole('alert')).toHaveText('Tu cuenta no tiene acceso a este panel.')
     await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)

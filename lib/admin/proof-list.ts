@@ -29,6 +29,20 @@ export type ProofView = {
   tickets: ProofTicket[]
   expectedTotal: number
   file: { kind: 'image' | 'pdf'; url: string | null }
+  /** Otros comprobantes pendientes del mismo contacto en la misma rifa (al rechazar este, se cierran). */
+  otherPending: number
+  /** Hay otro pendiente más reciente del mismo contacto y rifa (conviene revisarlo primero). */
+  newerPending: boolean
+}
+
+/** Pendientes por contacto y rifa: cuántos otros hay y si alguno es más reciente que `p` (puro). */
+export function siblingPending(
+  p: { id: string; contactId: string; raffleId: string; createdAt: string },
+  pending: readonly { id: string; contact_id: string; raffle_id: string; created_at: string }[],
+): { otherPending: number; newerPending: boolean } {
+  const others = pending.filter((o) => o.id !== p.id && o.contact_id === p.contactId && o.raffle_id === p.raffleId)
+  const at = Date.parse(p.createdAt)
+  return { otherPending: others.length, newerPending: others.some((o) => Date.parse(o.created_at) > at) }
 }
 
 type RawParams = Record<string, string | string[] | undefined> | URLSearchParams

@@ -9,6 +9,7 @@ import {
   isRaffleClosed,
   listPublicRaffles,
   pickCurrentRaffle,
+  pickOpenRaffle,
   type PublicRaffle,
 } from '@/lib/public-data'
 
@@ -89,5 +90,8 @@ describe('public-data', () => {
     expect(pickCurrentRaffle([closed, inactive, open], now)?.id).toBe('c')
     expect(pickCurrentRaffle([closed, inactive], now)?.id).toBe('a')
     expect(pickCurrentRaffle([], now)).toBeNull()
+    // Portada sin rifa y encabezado: solo una abierta (nunca una cerrada).
+    expect(pickOpenRaffle([closed, inactive, open], now)?.id).toBe('c')
+    expect(pickOpenRaffle([closed, inactive], now)).toBeNull()
   })
 })

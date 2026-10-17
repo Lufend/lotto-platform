@@ -1,8 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { RouletteWheel as Wheel } from '@/components/admin/roulette/RouletteWheel'
-import { targetRotation } from '@/lib/admin/roulette-wheel'
+import { RouletteWheel as Wheel } from '@/components/shared/RouletteWheel'
+import { targetRotation } from '@/lib/domain/roulette-wheel'
 import { drawKey, newestUnseen, parseDraws, type PublicDraw } from '@/lib/domain/roulette'
 import { formatNumber } from '@/lib/domain/opportunities'
 import { signName } from '@/lib/domain/signs'
@@ -57,6 +57,12 @@ export function PublicRoulette({ raffleId, digits, initialDraws }: { raffleId: s
         const next = newestUnseen(list, seen.current)
         if (!next) {
           setDraws(list)
+          // Se borró el último giro: se muestra el que ahora es el más reciente, sin animarlo.
+          const latest = list[0] ?? null
+          if (seen.current && (!latest || drawKey(latest) !== seen.current)) {
+            seen.current = latest ? drawKey(latest) : ''
+            setShown(latest)
+          }
           return
         }
         // La lista se actualiza al detenerse la rueda, para no adelantar el resultado.

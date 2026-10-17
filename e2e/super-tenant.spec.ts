@@ -164,8 +164,12 @@ test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede
     await ap.getByRole('toolbar', { name: 'Acciones con la selección' }).getByRole('button', { name: 'Marcar pagado' }).click()
     await users.getByLabel('Correo').fill(credentials('outsider').email)
 
-    // Suspender (con confirmación) → aviso de 60 s.
+    // Suspender (con confirmación, botón rojo) → aviso de 60 s.
     await sp.getByRole('button', { name: 'Suspender' }).click()
+    await expect(sp.getByRole('dialog', { name: 'Suspender cliente' }).getByRole('button', { name: 'Suspender' })).toHaveAttribute(
+      'data-variant',
+      'destructive',
+    )
     await confirmIn(sp, 'Suspender cliente', 'Suspender')
     await expect(sp.getByTestId('status-notice')).toHaveText('Cliente suspendido; el sitio puede tardar hasta 60 s en reflejarlo.')
     await expect(sp.getByTestId('tenant-status')).toHaveText('Suspendido')
@@ -194,6 +198,11 @@ test('superadmin: dominios, suspender (sitio en mantenimiento, el admin no puede
 
     // Activar → el sitio vuelve.
     await sp.getByRole('button', { name: 'Activar' }).click()
+    // Activar no es destructivo: el botón de confirmar no es rojo.
+    await expect(sp.getByRole('dialog', { name: 'Activar cliente' }).getByRole('button', { name: 'Activar' })).toHaveAttribute(
+      'data-variant',
+      'default',
+    )
     await confirmIn(sp, 'Activar cliente', 'Activar')
     await expect(sp.getByTestId('tenant-status')).toHaveText('Activo')
     await expect(sp.getByTestId('status-notice')).toHaveText('Cliente activado; el sitio puede tardar hasta 60 s en reflejarlo.')

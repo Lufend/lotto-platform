@@ -2,7 +2,7 @@ import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
-import { clearProxyCache, credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
+import { clearProxyCache, continueLink, credentials, hasCredentials, PLATFORM_URL, submitLogin } from './admin-helpers'
 import { deleteTestTenant, makeTestJpeg, runCleanup, serviceClient, withSql } from './platform-helpers'
 import { clearIpLimits, testIp } from './test-ip'
 import { formatPhone } from '../lib/domain/phone'
@@ -108,6 +108,7 @@ test('ciclo de plataforma: alta → invitación → rifa → apartado y pago →
     // 3) El admin abre el enlace en el sitio del cliente y define su contraseña.
     const ap = await adminCtx.newPage()
     await ap.goto(`/admin/aceptar?token_hash=${encodeURIComponent(link.properties.hashed_token)}&type=invite`)
+    await continueLink(ap)
     await expect(ap).toHaveURL(`${SITE}/admin/aceptar`, SLOW)
     await definePassword(ap)
 

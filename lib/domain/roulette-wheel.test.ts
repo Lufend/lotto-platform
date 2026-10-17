@@ -1,4 +1,4 @@
-import { digitAt, targetRotation, validWinnerKey } from '@/lib/admin/roulette-wheel'
+import { digitAt, targetRotation, validWinnerKey } from '@/lib/domain/roulette-wheel'
 
 describe('validWinnerKey', () => {
   const plain = { start_from: 1, total_tickets: 100, is_sign: false }

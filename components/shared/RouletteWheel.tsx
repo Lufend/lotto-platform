@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { SEGMENT_DEG, WHEEL_SEGMENTS } from '@/lib/admin/roulette-wheel'
+import { SEGMENT_DEG, WHEEL_SEGMENTS } from '@/lib/domain/roulette-wheel'
 
 export const SPIN_MS = 4000
 

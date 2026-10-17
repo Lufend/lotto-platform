@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { decideInvite, decideResend, inviteOutcomeResult, resendOutcomeResult, type ExistingUser, type InsertResult, type SendResult } from './invite-flow'
+import { NOT_ADDABLE, decideInvite, decideResend, inviteOutcomeResult, resendOutcomeResult, type ExistingUser, type InsertResult, type SendResult } from './invite-flow'
 
 function deps(opts: { existing?: ExistingUser | null; send?: SendResult; insert?: InsertResult } = {}) {
   return {
@@ -76,14 +76,16 @@ describe('decideInvite', () => {
       expect(d.send).not.toHaveBeenCalled()
       expect(d.insertMember).not.toHaveBeenCalled()
     }
-    // Sin revelar que el correo es superadmin: mismo éxito que una invitación.
-    expect(inviteOutcomeResult('refused_superadmin', 'a@b.mx')).toEqual(inviteOutcomeResult('invited', 'a@b.mx'))
+    // No se finge un alta (la lista no muestra ninguna fila): error neutro, sin decir "superadmin".
+    const r = inviteOutcomeResult('refused_superadmin', 'a@b.mx')
+    expect(r).toEqual({ ok: false, error: NOT_ADDABLE })
+    expect(JSON.stringify(r)).not.toMatch(/superadmin|tiene acceso/i)
   })
 })
 
-test('mensaje neutro: correo nuevo, cuenta existente, pendiente y superadmin dicen lo mismo', () => {
+test('mensaje neutro (sin enumerar cuentas): correo nuevo, cuenta existente y pendiente dicen lo mismo', () => {
   const done = { ok: true, message: 'Listo: a@b.mx tiene acceso. Si aún no tiene contraseña, recibirá un correo para definirla.' }
-  for (const o of ['invited', 'resent', 'added_existing', 'refused_superadmin'] as const) {
+  for (const o of ['invited', 'resent', 'added_existing'] as const) {
     expect(inviteOutcomeResult(o, 'a@b.mx')).toEqual(done)
   }
   expect(inviteOutcomeResult('error', 'a@b.mx').ok).toBe(false)

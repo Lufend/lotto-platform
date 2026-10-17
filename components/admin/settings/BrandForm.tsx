@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CheckField, Field, TextField } from '@/components/admin/raffles/fields'
 import { saveBrand, uploadLogo } from '@/lib/admin/actions/tenant'
-import { HEX_COLOR_RE, brandSchema, issuesByKey } from '@/lib/admin/schemas'
+import { HEX_COLOR_RE, brandSchemaFor, issuesByKey } from '@/lib/admin/schemas'
 import { DEFAULT_BRAND, brandContrastWarning, themeVars } from '@/lib/theme'
 import { SaveBar, Section, useSectionSave } from './shared'
 
@@ -20,11 +20,13 @@ export function BrandForm({ initial }: { initial: Brand }) {
   const [form, setForm] = useState<Brand>(initial)
   const [submitted, setSubmitted] = useState(false)
   const { pending, formError, serverErrors, save, clearServerError } = useSectionSave(saveBrand)
+  // El logo ya guardado (aunque sea una URL antigua) no impide guardar: solo se valida uno nuevo.
+  const [schema] = useState(() => brandSchemaFor(initial.logo_url))
 
   const clientErrors = useMemo(() => {
-    const r = brandSchema.safeParse(form)
+    const r = schema.safeParse(form)
     return r.success ? {} : issuesByKey(r.error)
-  }, [form])
+  }, [form, schema])
   const validHex = HEX_COLOR_RE.test(form.brand_color.trim())
   const errors: Record<string, string> = { ...serverErrors }
   for (const [k, v] of Object.entries(clientErrors)) {
