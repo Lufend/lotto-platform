@@ -95,7 +95,7 @@ export function ApproveDialog({ proof, onClose, onDone }: { proof: ProofView; on
             <p className="text-xs font-medium text-amber-800">Máximo {MAX_APPROVE} boletos por aprobación: desmarca algunos.</p>
           ) : null}
           <FormError>{error}</FormError>
-          <DialogFooter className="m-0 rounded-none border-0 bg-transparent p-0">
+          <DialogFooter>
             <Button type="button" variant="outline" className="h-9" onClick={onClose} disabled={pending}>
               Cancelar
             </Button>
@@ -160,7 +160,7 @@ export function RejectDialog({ proof, onClose }: { proof: ProofView; onClose: ()
             />
           </FormField>
           <FormError>{error}</FormError>
-          <DialogFooter className="m-0 rounded-none border-0 bg-transparent p-0">
+          <DialogFooter>
             <Button type="button" variant="outline" className="h-9" onClick={onClose} disabled={pending}>
               Cancelar
             </Button>

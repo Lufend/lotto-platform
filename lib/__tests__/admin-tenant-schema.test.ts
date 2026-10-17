@@ -161,3 +161,30 @@ describe('parche', () => {
     expect(tenantPatchSchema.safeParse({ templates: { reminder: 'x' } }).success).toBe(false)
   })
 })
+
+describe('contentIssues (FAQ por pregunta)', () => {
+  test('errores por pregunta y campo; aviso general', async () => {
+    const { contentIssues, FAQ_ITEMS_MESSAGE } = await import('@/lib/admin/schemas')
+    const r = contentSchema.safeParse({
+      phone_country_code: '52', primary_phone: '', facebook_id: '', instagram_id: '', whatsapp_channel_url: '',
+      payment_warning_text: '', privacy_notice_html: '', allowed_states: [],
+      faq: [{ q: 'ok', a: 'ok' }, { q: '', a: 'x' }, { q: 'q', a: '' }],
+    })
+    expect(r.success).toBe(false)
+    const e = contentIssues(r.error!)
+    expect(e['faq.1.q']).toBe('Pregunta: es obligatorio.')
+    expect(e['faq.2.a']).toBe('Respuesta: es obligatorio.')
+    expect(e['faq.0.q']).toBeUndefined()
+    expect(e.faq).toBe(FAQ_ITEMS_MESSAGE)
+  })
+
+  test('error de la lista (más de 30) se conserva', async () => {
+    const { contentIssues } = await import('@/lib/admin/schemas')
+    const r = contentSchema.safeParse({
+      phone_country_code: '52', primary_phone: '', facebook_id: '', instagram_id: '', whatsapp_channel_url: '',
+      payment_warning_text: '', privacy_notice_html: '', allowed_states: [],
+      faq: Array.from({ length: 31 }, () => ({ q: 'q', a: 'a' })),
+    })
+    expect(contentIssues(r.error!).faq).toBe('Máximo 30 preguntas.')
+  })
+})

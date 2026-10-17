@@ -70,3 +70,41 @@ export function brandContrastWarning(color: string, invert = false): string | nu
   const ratio = contrastRatio(color, '#FFFFFF')
   return ratio !== null && ratio < MIN_BRAND_CONTRAST ? LIGHT_BRAND_WARNING : null
 }
+
+/** Contraste mínimo de texto de tamaño normal (WCAG 2.x AA). */
+export const MIN_TEXT_CONTRAST = 4.5
+
+/** `--brand-soft` (la marca con alfa 0x1A) pintado sobre `base` (blanco por defecto), como hex opaco. */
+export function softOn(brand: string, base = '#FFFFFF'): string {
+  const hex = normalizeHex(brand) ?? DEFAULT_BRAND
+  const under = normalizeHex(base) ?? '#FFFFFF'
+  const a = 0x1a / 255
+  const mix = [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * a + parseInt(under.slice(i, i + 2), 16) * (1 - a)))
+  return '#' + mix.map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()
+}
+
+/** Fondo de referencia bajo `--brand-soft` en el panel: neutral-100, un poco más oscuro que el fondo neutral-50 (margen). */
+export const PANEL_DARKEST_BG = '#F5F5F5'
+
+/** Oscurece `color` hacia negro (pasos de 5 %) hasta contrastar ≥ `min` con `bg`. */
+export function darkenUntil(color: string, bg: string, min: number): string {
+  const hex = normalizeHex(color) ?? DEFAULT_BRAND
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  for (let k = 0; k <= 20; k++) {
+    const f = 1 - k * 0.05
+    const out = '#' + rgb.map((c) => Math.round(c * f).toString(16).padStart(2, '0')).join('').toUpperCase()
+    if ((contrastRatio(out, bg) ?? 0) >= min) return out
+  }
+  return '#000000'
+}
+
+/**
+ * `--brand-text` del panel: textos de marca de tamaño normal (enlaces, pestaña y navegación activas) que se leen
+ * sobre blanco y sobre `--brand-soft` (pintado sobre el gris más oscuro del panel) con 4.5:1. La marca tal cual si alcanza; si no, la marca oscurecida (mismo
+ * tono). Marcas que ni siquiera llegan a 3:1 con blanco usan el neutro oscuro, igual que el sitio público.
+ */
+export function panelBrandText(brandColor: string): string {
+  const brand = normalizeHex(brandColor) ?? DEFAULT_BRAND
+  if (!brandReadableOnWhite(brand)) return NEUTRAL_TEXT
+  return darkenUntil(brand, softOn(brand, PANEL_DARKEST_BG), MIN_TEXT_CONTRAST)
+}

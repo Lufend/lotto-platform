@@ -12,6 +12,16 @@ import { normalizePhone } from '@/lib/domain/phone'
 import type { ReserveResult } from '@/lib/domain/reserve-ui'
 import { MAX_MANUAL_NUMBERS } from '@/lib/admin/number-list'
 import { IMPORT_CHUNK, type TicketKey } from '@/lib/admin/ticket-list'
+import {
+  IMPORT_CONCURRENCY,
+  classifyReserve,
+  emptySummary,
+  failRows,
+  mapLimit,
+  mergeSummary,
+  sortFailures,
+  type ImportSummary,
+} from '@/lib/admin/import-report'
 
 /**
  * Acciones de la pantalla de Boletos. Cada una exige su rol (`requireMember` + lista) y verifica que la
@@ -211,6 +221,8 @@ export async function manualReserve(input: ManualReserveInput): Promise<ManualRe
 // Importación -----------------------------------------------------------------------------------
 
 export type ImportRowInput = {
+  /** Línea del archivo (para el reporte por fila). */
+  line: number
   number: number
   sign: number
   phone: string
@@ -220,18 +232,14 @@ export type ImportRowInput = {
   paid: boolean
 }
 
-export type ImportSummary = {
-  reserved: number
-  rejected: number[]
-  paid: number
-  errors: string[]
-}
+export type { ImportSummary, ImportFailure } from '@/lib/admin/import-report'
 
 export type ImportResult = { ok: true; summary: ImportSummary } | { ok: false; error: string }
 
 const importSchema = z
   .array(
     z.object({
+      line: z.number().int().min(1).max(10_000_000),
       number: z.number().int().min(0).max(2147483647),
       sign: z.number().int().min(0).max(12),
       phone: z.string().max(40),
@@ -244,14 +252,12 @@ const importSchema = z
   .min(1)
   .max(IMPORT_CHUNK)
 
-/** Últimos 4 dígitos (los errores del resumen no repiten el teléfono completo). */
-const tail = (phone: string) => `…${phone.slice(-4)}`
-
 /**
  * Importa un bloque de filas (≤ 500): agrupa por teléfono y signo → `admin_manual_reserve` (en partes de
- * `max_per_reservation`), luego `admin_mark_paid` de los números con `paid` que quedaron apartados
- * (el panel nunca reemplaza: los ocupados vuelven en `rejected`). Solo admin. `last` = último bloque
- * (refresca la tabla).
+ * `max_per_reservation`), hasta `IMPORT_CONCURRENCY` teléfonos a la vez (las partes de un mismo teléfono van en
+ * serie), luego `admin_mark_paid` de los números con `paid` que quedaron apartados. El panel nunca reemplaza:
+ * los ocupados vuelven en `rejected` y se reportan por fila. Solo admin. `last` = último bloque (refresca la tabla).
+ * El reporte trae línea, número y motivo de cada fila que no quedó (nunca el teléfono).
  */
 export async function importTickets(raffleId: string, rows: ImportRowInput[], last = true): Promise<ImportResult> {
   const ctx = await context(raffleId, ADMIN)
@@ -259,13 +265,14 @@ export async function importTickets(raffleId: string, rows: ImportRowInput[], la
   const parsed = importSchema.safeParse(rows)
   if (!parsed.success) return { ok: false, error: MESSAGES.invalid_input }
   const { raffle, member } = ctx
-  const summary: ImportSummary = { reserved: 0, rejected: [], paid: 0, errors: [] }
+  const summary = emptySummary()
 
-  const groups = new Map<string, { contact: Contact; sign: number; rows: ImportRowInput[] }>()
+  type Group = { contact: Contact; sign: number; rows: ImportRowInput[] }
+  const groups = new Map<string, Group>()
   for (const r of parsed.data) {
     const phone = normalizePhone(r.phone)
     if (!phone) {
-      summary.errors.push(`Número ${r.number}: teléfono inválido.`)
+      summary.failures.push(...failRows([r], 'Teléfono inválido.'))
       continue
     }
     const key = `${phone}:${r.sign}`
@@ -274,40 +281,57 @@ export async function importTickets(raffleId: string, rows: ImportRowInput[], la
     groups.set(key, g)
   }
 
-  const toPay: TicketKey[] = []
-  let wrote = false
   const size = Math.max(1, raffle.max_per_reservation)
-  for (const g of groups.values()) {
+  const results = await mapLimit([...groups.values()], IMPORT_CONCURRENCY, async (g) => {
+    const out = { ...emptySummary(), wrote: false, toPay: [] as ImportRowInput[] }
     for (let i = 0; i < g.rows.length; i += size) {
       const part = g.rows.slice(i, i + size)
       const payload = reservePayload(raffle, g.contact, part.map((r) => r.number), g.sign, randomUUID())
-      const { data, error } = await rpc('admin_manual_reserve', { p_payload: payload })
-      if (error) {
-        const code = rpcErrorCode(error)
-        if (code === 'internal') logApiError('admin_import_reserve', error)
-        summary.errors.push(`Tel. ${tail(g.contact.phone)} (${part.length} números): ${message(code)}`)
+      let res: Awaited<ReturnType<typeof rpc>>
+      try {
+        res = await rpc('admin_manual_reserve', { p_payload: payload })
+      } catch (err) {
+        logApiError('admin_import_reserve', err)
+        out.failures.push(...failRows(part, MESSAGES.internal))
         continue
       }
-      wrote = true
-      const res = data as ReserveResult
-      const ok = new Set(res.ok)
-      summary.reserved += res.ok.length
-      summary.rejected.push(...res.rejected)
-      for (const r of part) if (r.paid && ok.has(r.number)) toPay.push({ number: r.number, sign: raffle.is_sign ? g.sign : 0 })
+      if (res.error) {
+        const code = rpcErrorCode(res.error)
+        if (code === 'internal') logApiError('admin_import_reserve', res.error)
+        out.failures.push(...failRows(part, message(code)))
+        continue
+      }
+      out.wrote = true
+      const { reserved, failures } = classifyReserve(part, res.data as ReserveResult)
+      out.reserved += reserved.length
+      out.failures.push(...failures)
+      out.toPay.push(...reserved.filter((r) => r.paid))
     }
+    return out
+  })
+
+  let wrote = false
+  const toPay: ImportRowInput[] = []
+  for (const r of results) {
+    mergeSummary(summary, r)
+    wrote ||= r.wrote
+    toPay.push(...r.toPay)
   }
 
   for (let i = 0; i < toPay.length; i += 1000) {
-    const { data, error } = await rpc('admin_mark_paid', { p_raffle_id: raffle.id, p_items: toPay.slice(i, i + 1000) })
+    const batch = toPay.slice(i, i + 1000)
+    const items: TicketKey[] = batch.map((r) => ({ number: r.number, sign: raffle.is_sign ? r.sign : 0 }))
+    const { data, error } = await rpc('admin_mark_paid', { p_raffle_id: raffle.id, p_items: items })
     if (error) {
       const code = rpcErrorCode(error)
       if (code === 'internal') logApiError('admin_import_paid', error)
-      summary.errors.push(`No se pudieron marcar pagados ${Math.min(1000, toPay.length - i)} boletos: ${message(code)}`)
+      summary.failures.push(...failRows(batch, `Quedó apartado, pero no se pudo marcar pagado: ${message(code)}`))
       continue
     }
     summary.paid += Number(data ?? 0)
   }
 
+  summary.failures = sortFailures(summary.failures)
   if (wrote) changed(member.tenantId, last)
   else if (last) refresh()
   return { ok: true, summary }

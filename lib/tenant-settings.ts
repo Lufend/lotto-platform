@@ -79,3 +79,17 @@ export const tenantSettingsWriteSchema = z.strictObject({
   roulette_public: z.boolean(),
   replace_taken_numbers: z.boolean(),
 }) satisfies z.ZodType<TenantSettings>
+
+/**
+ * Claves de `tenants.settings` guardadas con un valor que el panel no aceptaría (tipo equivocado, zona horaria
+ * inexistente, etiqueta muy larga…). La lectura las cambia en silencio por su valor predeterminado; el panel avisa
+ * para que el admin las revise y guarde. Claves ausentes no cuentan (usan su default); claves desconocidas tampoco.
+ * Si `settings` no es un objeto, todas cuentan.
+ */
+export function invalidSettingKeys(json: unknown): (keyof TenantSettings)[] {
+  const keys = Object.keys(tenantSettingsWriteSchema.shape) as (keyof TenantSettings)[]
+  if (json == null) return []
+  if (typeof json !== 'object' || Array.isArray(json)) return keys
+  const raw = json as Record<string, unknown>
+  return keys.filter((k) => Object.hasOwn(raw, k) && !tenantSettingsWriteSchema.shape[k].safeParse(raw[k]).success)
+}

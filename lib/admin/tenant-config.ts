@@ -1,6 +1,6 @@
 import 'server-only'
 import { createServerSupabase } from '@/lib/supabase/server'
-import { parseSettings, type TenantSettings } from '@/lib/tenant-settings'
+import { invalidSettingKeys, parseSettings, type TenantSettings } from '@/lib/tenant-settings'
 import { DEFAULT_BRAND } from '@/lib/theme'
 
 /** Fila editable de `tenants` para las páginas de Configuración (valores actuales, ya normalizados). */
@@ -20,6 +20,8 @@ export type TenantEditable = {
   privacy_notice_html: string | null
   allowed_states: string[]
   settings: TenantSettings
+  /** Claves de `settings` guardadas con valores inválidos (se muestran con su valor predeterminado). */
+  invalidSettings: (keyof TenantSettings)[]
 }
 
 const COLUMNS =
@@ -41,6 +43,7 @@ export async function loadTenantEditable(tenantId: string): Promise<TenantEditab
           : [],
       )
     : []
+  const invalidSettings = invalidSettingKeys(row.settings)
   const str = (k: string) => (typeof row[k] === 'string' ? (row[k] as string) : null)
   return {
     id: tenantId,
@@ -57,15 +60,22 @@ export async function loadTenantEditable(tenantId: string): Promise<TenantEditab
     faq,
     privacy_notice_html: str('privacy_notice_html'),
     allowed_states: Array.isArray(row.allowed_states) ? (row.allowed_states as string[]) : [],
-    settings: parseSettingsSafe(row.settings),
+    settings: parseSettingsSafe(row.settings, invalidSettings),
+    invalidSettings,
   }
 }
 
-function parseSettingsSafe(json: unknown): TenantSettings {
+function parseSettingsSafe(json: unknown, invalid: readonly string[]): TenantSettings {
   try {
     return parseSettings(json)
   } catch {
-    // Un valor guardado fuera de rango no impide abrir el panel: se muestran los defaults.
-    return parseSettings({})
+    // Un valor guardado fuera de rango no impide abrir el panel: esas claves toman su default (el panel avisa).
+    const raw: Record<string, unknown> = json && typeof json === 'object' && !Array.isArray(json) ? { ...(json as object) } : {}
+    for (const k of invalid) delete raw[k]
+    try {
+      return parseSettings(raw)
+    } catch {
+      return parseSettings({})
+    }
   }
 }

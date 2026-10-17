@@ -29,7 +29,7 @@ export function LoginForm({ next, notice, recoverHref = '/admin/recuperar' }: { 
       <div className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">
           <Label htmlFor="password">Contraseña</Label>
-          <Link href={recoverHref} className="text-xs font-medium text-brand underline-offset-4 hover:underline">
+          <Link href={recoverHref} className="text-xs font-medium text-brand-text underline-offset-4 hover:underline">
             ¿Olvidaste tu contraseña?
           </Link>
         </div>

@@ -47,8 +47,16 @@ const PHONE_FORMATS = [
 
 const NO_DATE = '__none__'
 
+/** Nombre de cada opción para el aviso de ajustes guardados inválidos. */
+const SETTING_LABEL: Record<keyof TenantSettings, string> = {
+  ...(Object.fromEntries(BOOL_GROUPS.flatMap((g) => g.items.map((it) => [it.key, it.label]))) as Record<BoolKey, string>),
+  phone_format: 'Formato de teléfono',
+  reservation_date_timezone: 'Zona horaria para mostrar fechas',
+  unpaid_label: 'Etiqueta de boleto no pagado',
+}
+
 /** Opciones del sitio (el objeto `settings` completo: la RPC lo reemplaza entero). */
-export function OptionsForm({ initial }: { initial: TenantSettings }) {
+export function OptionsForm({ initial, invalidKeys = [] }: { initial: TenantSettings; invalidKeys?: readonly (keyof TenantSettings)[] }) {
   const [form, setForm] = useState<TenantSettings>(initial)
   const { pending, formError, serverErrors, save, clearServerError } = useSectionSave(saveOptions)
 
@@ -81,6 +89,15 @@ export function OptionsForm({ initial }: { initial: TenantSettings }) {
         save(form, clientErrors)
       }}
     >
+      {invalidKeys.length ? (
+        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p className="font-medium">Algunos ajustes guardados no eran válidos.</p>
+          <p>
+            {invalidKeys.map((k) => SETTING_LABEL[k] ?? k).join(', ')}: el formulario muestra un valor válido (el predeterminado si
+            no había otro). Revísalos y guarda para corregirlos.
+          </p>
+        </div>
+      ) : null}
       {serverErrors.settings ? (
         <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
           {serverErrors.settings}

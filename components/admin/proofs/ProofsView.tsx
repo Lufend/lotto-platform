@@ -50,7 +50,7 @@ export function ProofsView({
             href={href(s)}
             aria-current={s === status ? 'page' : undefined}
             className={`flex-1 rounded-lg px-1.5 py-1.5 text-center text-xs sm:flex-none sm:px-4 sm:text-sm ${
-              s === status ? 'bg-brand-soft font-semibold text-brand' : 'text-neutral-600 hover:bg-neutral-100'
+              s === status ? 'bg-brand-soft font-semibold text-brand-text' : 'text-neutral-600 hover:bg-neutral-100'
             }`}
           >
             {PROOF_TAB_LABEL[s]}

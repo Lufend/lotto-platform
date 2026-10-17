@@ -56,7 +56,7 @@ async function AcceptCard({ searchParams }: { searchParams: SearchParams }) {
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
           Tu cuenta no tiene acceso a este panel.
         </p>
-        <Link href={ADMIN_LOGIN} className="text-sm font-medium text-brand underline-offset-4 hover:underline">
+        <Link href={ADMIN_LOGIN} className="text-sm font-medium text-brand-text underline-offset-4 hover:underline">
           Ir a iniciar sesión
         </Link>
       </div>

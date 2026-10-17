@@ -34,7 +34,7 @@ export function SettingsNav() {
                 aria-current={active ? 'page' : undefined}
                 className={`relative inline-flex h-9 items-center px-3 text-sm transition-colors ${
                   active
-                    ? 'font-semibold text-brand after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-brand'
+                    ? 'font-semibold text-brand-text after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-brand'
                     : 'text-neutral-600 hover:text-neutral-900'
                 }`}
               >

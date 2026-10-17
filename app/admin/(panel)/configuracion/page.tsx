@@ -18,5 +18,5 @@ export default function OptionsPage() {
 async function Content() {
   const member = await requireMember(['admin', 'superadmin'])
   const tenant = await loadTenantEditable(member.tenantId)
-  return <OptionsForm initial={tenant.settings} />
+  return <OptionsForm initial={tenant.settings} invalidKeys={tenant.invalidSettings} />
 }

@@ -51,6 +51,7 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sho
   const [notice, setNotice] = useState<string | null>(null)
   const [reserveOpen, setReserveOpen] = useState(false)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   // Última selección renderizada, para decidir avisos fuera de los updaters (que deben ser puros).
   const selRef = useRef(selection)
   useEffect(() => {
@@ -134,7 +135,7 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sho
         </label>
       ) : null}
 
-      <NumberSearch key={`search-${sign}`} raffleId={raffle.id} sign={sign} digits={raffle.digits} selected={selectedSet} onToggle={onToggle} />
+      <NumberSearch key={`search-${sign}`} inputRef={searchRef} raffleId={raffle.id} sign={sign} digits={raffle.digits} selected={selectedSet} onToggle={onToggle} />
 
       <LuckyMachine
         key={`machine-${sign}`}
@@ -173,7 +174,7 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sho
       />
 
       {/* Espacio para que la barra fija no tape el final de la lista. */}
-      {selection.length > 0 ? <div aria-hidden className="h-40" /> : null}
+      {selection.length > 0 ? <div aria-hidden className="h-48" /> : null}
 
       <SelectionBar
         selection={selection}
@@ -194,6 +195,7 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sho
           source={source}
           showFolio={showFolio}
           pay={pay}
+          fallbackFocus={searchRef}
           onClose={onReserveClose}
         />
       ) : null}

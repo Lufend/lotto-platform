@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type Ref } from 'react'
 import { formatNumber } from '@/lib/domain/opportunities'
 
 type Mode = 'exact' | 'contains'
@@ -11,10 +11,12 @@ type Props = {
   digits: number
   selected: ReadonlySet<number>
   onToggle: (n: number) => void
+  /** Campo de búsqueda (TicketPicker devuelve aquí el foco cuando el botón que abrió el apartado ya no existe). */
+  inputRef?: Ref<HTMLInputElement>
 }
 
 /** Buscador "Exacto" / "Contiene" contra `/api/raffles/[id]/search`; resultados clicables. */
-export function NumberSearch({ raffleId, sign, digits, selected, onToggle }: Props) {
+export function NumberSearch({ raffleId, sign, digits, selected, onToggle, inputRef }: Props) {
   const [mode, setMode] = useState<Mode>('exact')
   const [q, setQ] = useState('')
   const [results, setResults] = useState<number[] | null>(null)
@@ -75,6 +77,7 @@ export function NumberSearch({ raffleId, sign, digits, selected, onToggle }: Pro
         </div>
         <div className="flex gap-2">
           <input
+            ref={inputRef}
             type="text"
             inputMode="numeric"
             aria-label="Buscar número"

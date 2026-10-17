@@ -91,6 +91,18 @@ test.describe('admin', () => {
     await expect(row.getByRole('cell').last()).toHaveText('1')
     await page.goto('/admin/participantes?q=participante')
     await expect(page.getByRole('row').filter({ hasText: phoneText })).toHaveCount(1)
+    // Nombre completo: cada palabra en nombre o apellido (AND); los comodines de ILIKE son literales.
+    await page.goto(`/admin/participantes?q=${encodeURIComponent('prueba participante')}`)
+    await expect(page.getByRole('row').filter({ hasText: phoneText })).toHaveCount(1)
+    await page.goto(`/admin/participantes?q=${encodeURIComponent('participante prueba')}`)
+    await expect(page.getByRole('row').filter({ hasText: phoneText })).toHaveCount(1)
+    await page.goto(`/admin/participantes?q=${encodeURIComponent('prueba zzzinexistente')}`)
+    await expect(page.getByRole('row').filter({ hasText: phoneText })).toHaveCount(0)
+    for (const q of ['pru_ba', 'pru%ba participante', '%', '_']) {
+      await page.goto(`/admin/participantes?q=${encodeURIComponent(q)}`)
+      await expect(page.getByRole('heading', { name: 'Participantes', level: 1 })).toBeVisible()
+      await expect(page.getByRole('row').filter({ hasText: phoneText })).toHaveCount(0)
+    }
     await page.goto(`/admin/participantes?q=${PHONE}`)
     await page.getByRole('link', { name: phoneText }).click()
 

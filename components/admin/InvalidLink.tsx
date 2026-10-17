@@ -8,10 +8,10 @@ export function InvalidLink({ recoverHref, loginHref }: { recoverHref: string; l
         El enlace no es válido o ya caducó. Solicita uno nuevo o pide al administrador una nueva invitación.
       </p>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href={recoverHref} className="font-medium text-brand underline-offset-4 hover:underline">
+        <Link href={recoverHref} className="font-medium text-brand-text underline-offset-4 hover:underline">
           Solicitar un enlace nuevo
         </Link>
-        <Link href={loginHref} className="font-medium text-brand underline-offset-4 hover:underline">
+        <Link href={loginHref} className="font-medium text-brand-text underline-offset-4 hover:underline">
           Ir a iniciar sesión
         </Link>
       </div>

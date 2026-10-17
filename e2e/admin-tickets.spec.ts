@@ -3,6 +3,7 @@ import { credentials, storageStatePath } from './admin-helpers'
 import { demoTenantId, freeNumbers, sql } from './db'
 import { withTestIp } from './test-ip'
 import { unpaidExpiryText } from '../lib/domain/reserve-ui'
+import { TAKEN_REASON } from '../lib/admin/import-report'
 
 // Teléfono exclusivo de esta spec. La limpieza borra solo lo de este teléfono en el cliente demo (boletos,
 // liberados, reservas, contacto) y las filas de audit_log que esta corrida dejó en la rifa D001.
@@ -155,6 +156,20 @@ test.describe('admin', () => {
     expect(lines).toHaveLength(2)
     expect(lines[1]).toMatch(new RegExp(`^${pad(nums[0])},,Pagado,PRUEBA,BOLETOS,${PHONE},`))
 
+    // El botón descarga el archivo con fetch; un error del servidor se muestra en pantalla (no se baja un archivo).
+    const download = page.waitForEvent('download')
+    await page.getByRole('link', { name: 'Exportar CSV' }).click()
+    expect((await download).suggestedFilename()).toBe('boletos-D001.csv')
+    await page.route('**/admin/boletos/export?**', (r) =>
+      r.fulfill({ status: 500, contentType: 'text/plain; charset=utf-8', body: 'Ocurrió un error, intenta de nuevo.' }),
+    )
+    let downloads = 0
+    page.on('download', () => downloads++)
+    await page.getByRole('link', { name: 'Exportar CSV' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo exportar: Ocurrió un error, intenta de nuevo.' })).toBeVisible()
+    expect(downloads).toBe(0)
+    await page.unroute('**/admin/boletos/export?**')
+
     // Importar CSV: vista previa con errores por línea, luego resumen. El número ya ocupado (nums[0]) se rechaza, no se reemplaza.
     await page.getByRole('button', { name: 'Importar CSV' }).click()
     const imp = page.getByRole('dialog', { name: 'Importar CSV' })
@@ -173,10 +188,22 @@ test.describe('admin', () => {
     for (const [label, n] of [['Apartados', '1'], ['Rechazados', '1'], ['Pagados', '1'], ['Errores', '0']]) {
       await expect(summary.locator('div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd')).toHaveText(n)
     }
-    await expect(imp.getByText(`Rechazados (ocupados): ${pad(nums[0])}`)).toBeVisible()
+    // Reporte por fila: línea, número y motivo (el error del archivo y el ocupado).
+    const report = imp.getByRole('table', { name: 'Filas no importadas' })
+    await expect(report.getByRole('row')).toHaveCount(3)
+    await expect(report.getByRole('row').nth(1)).toHaveText(['3', pad(nums[0]), TAKEN_REASON].join(''))
+    await expect(report.getByRole('row').nth(2)).toHaveText(['4', '—', 'Número inválido: «abc».'].join(''))
+    const reportFile = page.waitForEvent('download')
+    await imp.getByRole('button', { name: 'Descargar reporte' }).click()
+    expect((await reportFile).suggestedFilename()).toBe('importacion-D001-reporte.csv')
     await expect(summary.getByText('Reemplazados')).toHaveCount(0)
     await imp.getByRole('button', { name: 'Listo' }).click()
     await expect(rowBoxes(page)).toHaveCount(2)
+
+    // Página fuera de rango (como tras liberar lo último de la última página) → última página válida.
+    await page.goto(`/admin/boletos?rifa=D001&q=${PHONE}&page=3`)
+    await expect(page).not.toHaveURL(/page=/)
+    await expect(rowBoxes(page)).toHaveCount(3)
   })
 })
 

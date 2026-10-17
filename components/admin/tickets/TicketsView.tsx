@@ -1,15 +1,16 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import type { RowSelectionState } from '@tanstack/react-table'
-import { ChevronLeft, ChevronRight, Download, Plus, Search, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Loader2, Plus, Search, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SOURCE_LABEL } from '@/lib/admin/dashboard-format'
+import { MESSAGES } from '@/lib/domain/messages'
 import { PAGE_SIZE, STATUS_LABEL, ticketQuery, type TicketFilters, type TicketItem, type TicketKey } from '@/lib/admin/ticket-list'
 import type { Role } from '@/lib/admin/member'
 import { TicketsTable, rowId } from './TicketsTable'
@@ -55,6 +56,8 @@ export function TicketsView({
   const [q, setQ] = useState(filters.q ?? '')
   const [bulk, setBulk] = useState<BulkKind | null>(null)
   const [dialog, setDialog] = useState<'manual' | 'import' | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
   const isAdmin = role !== 'seller'
 
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -63,6 +66,48 @@ export function TicketsView({
   const go = (f: TicketFilters, p = 1) => startNav(() => router.push(href(f, p)))
   const setFilter = <K extends keyof TicketFilters>(k: K, v: string) => go({ ...filters, [k]: v || null })
   const hasFilters = !!(filters.status || filters.seller || filters.source || filters.q)
+
+  // Página fuera de rango (p. ej. tras liberar los últimos boletos de la última página): ir a la última válida.
+  const outOfRange = items.length === 0 && total > 0 && page > pages
+  const lastHref = href(filters, pages)
+  useEffect(() => {
+    if (outOfRange) startNav(() => router.replace(lastHref))
+  }, [outOfRange, lastHref, router])
+
+  const exportHref = `/admin/boletos/export?${ticketQuery(raffle.code, filters)}`
+  /**
+   * Exportar descarga con fetch: un error (sesión, permiso, rifa, corte a la mitad) se muestra en pantalla en
+   * lugar de bajar un archivo con el mensaje. El enlace conserva el href (abrir en otra pestaña sigue sirviendo).
+   */
+  const onExport = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    if (exporting) return
+    setExportError(null)
+    setExporting(true)
+    try {
+      const res = await fetch(exportHref, { cache: 'no-store' })
+      if (!res.ok) {
+        const isText = (res.headers.get('content-type') ?? '').startsWith('text/plain')
+        const msg = isText ? (await res.text().catch(() => '')).trim().slice(0, 200) : ''
+        setExportError(msg || MESSAGES.internal)
+        return
+      }
+      // Si el servidor corta el flujo a la mitad, `blob()` falla: no se guarda un CSV incompleto.
+      const blob = await res.blob()
+      const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'boletos.csv'
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch {
+      setExportError('No se pudo completar la exportación. Intenta de nuevo.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const onBulkDone = (message: string) => {
     setBulk(null)
@@ -84,11 +129,17 @@ export function TicketsView({
             <Upload aria-hidden /> Importar CSV
           </Button>
           <Button asChild variant="outline" className="h-9 bg-white">
-            <a href={`/admin/boletos/export?${ticketQuery(raffle.code, filters)}`} download>
-              <Download aria-hidden /> Exportar CSV
+            <a href={exportHref} download onClick={onExport} aria-busy={exporting || undefined}>
+              {exporting ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
+              {exporting ? 'Exportando…' : 'Exportar CSV'}
             </a>
           </Button>
         </div>
+      ) : null}
+      {exportError ? (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          No se pudo exportar: {exportError}
+        </p>
       ) : null}
 
       <form

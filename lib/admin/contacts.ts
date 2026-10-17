@@ -24,7 +24,8 @@ export async function listContacts(
     .eq('tenant_id', member.tenantId)
   const s = contactSearch(q)
   if (s && 'phone' in s) query = query.eq('phone', s.phone)
-  else if (s) query = query.or(`name.ilike.%${s.text}%,last_name.ilike.%${s.text}%`)
+  // Varias llamadas a `.or()` se combinan con AND: cada palabra en el nombre o en el apellido.
+  else if (s) for (const t of s.tokens) query = query.or(`name.ilike.*${t}*,last_name.ilike.*${t}*`)
   const from = (page - 1) * CONTACT_PAGE_SIZE
   const { data, error, count } = await query
     .order('name', { ascending: true, nullsFirst: false })

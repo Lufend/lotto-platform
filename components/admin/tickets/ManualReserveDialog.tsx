@@ -132,7 +132,7 @@ export function ManualReserveDialog({
               {unpaidExpiryText(raffle.reservation_minutes)}
             </p>
             <FormError>{error}</FormError>
-            <DialogFooter className="m-0 rounded-none border-0 bg-transparent p-0">
+            <DialogFooter>
               <Button type="button" variant="outline" className="h-9" onClick={onClose} disabled={pending}>
                 Cancelar
               </Button>

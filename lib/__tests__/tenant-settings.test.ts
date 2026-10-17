@@ -32,3 +32,19 @@ describe('parseSettings', () => {
     expect(parseSettings({ reservation_date_timezone: null }).reservation_date_timezone).toBeNull()
   })
 })
+
+describe('invalidSettingKeys', () => {
+  test('ausentes o desconocidas no cuentan; valores inválidos sí', async () => {
+    const { invalidSettingKeys } = await import('@/lib/tenant-settings')
+    expect(invalidSettingKeys(null)).toEqual([])
+    expect(invalidSettingKeys({})).toEqual([])
+    expect(invalidSettingKeys({ show_folio: true, extra: 1 })).toEqual([])
+    expect(invalidSettingKeys({ show_folio: 'si', reservation_date_timezone: 'Marte/Base', unpaid_label: 'x'.repeat(61) })).toEqual([
+      'show_folio',
+      'reservation_date_timezone',
+      'unpaid_label',
+    ])
+    expect(invalidSettingKeys({ reservation_date_timezone: 'constructor' })).toEqual(['reservation_date_timezone'])
+    expect(invalidSettingKeys('x')).toHaveLength(13)
+  })
+})

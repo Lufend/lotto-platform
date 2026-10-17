@@ -66,7 +66,7 @@ export function ContactsView({
               {items.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>
-                    <Link href={`/admin/participantes/${c.phone}`} className="font-medium text-brand underline-offset-2 hover:underline">
+                    <Link href={`/admin/participantes/${c.phone}`} className="font-medium text-brand-text underline-offset-2 hover:underline">
                       {formatPhone(c.phone, phoneFormat)}
                     </Link>
                   </TableCell>

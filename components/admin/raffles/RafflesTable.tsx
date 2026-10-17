@@ -39,7 +39,7 @@ export function RafflesTable({ raffles, timeZone, now }: { raffles: RaffleListRo
             {raffles.map((r) => (
               <tr key={r.id} className="hover:bg-neutral-50">
                 <td className="px-4 py-3 font-semibold">
-                  <Link href={`/admin/rifas/${r.id}`} className="text-brand hover:underline">
+                  <Link href={`/admin/rifas/${r.id}`} className="text-brand-text hover:underline">
                     {r.code}
                   </Link>
                 </td>
@@ -61,7 +61,7 @@ export function RafflesTable({ raffles, timeZone, now }: { raffles: RaffleListRo
           <li key={r.id}>
             <Link href={`/admin/rifas/${r.id}`} className="block rounded-xl border border-neutral-200 bg-white p-4 hover:border-brand">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-brand">{r.code}</span>
+                <span className="font-semibold text-brand-text">{r.code}</span>
                 <StatusBadge status={raffleStatus(r, now)} />
               </div>
               <p className="mt-1 text-sm">{r.name}</p>

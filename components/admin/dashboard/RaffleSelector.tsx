@@ -22,7 +22,7 @@ export function RaffleSelector({
             href={`${basePath}?rifa=${encodeURIComponent(r.code)}`}
             aria-current={active ? 'page' : undefined}
             className={`rounded-full border px-3 py-1.5 text-sm ${
-              active ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400'
+              active ? 'border-brand bg-brand-soft font-semibold text-brand-text' : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400'
             }`}
           >
             {r.code}

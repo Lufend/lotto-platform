@@ -140,6 +140,7 @@ export function TextAreaField({
   label,
   value,
   onChange,
+  onBlur,
   error,
   hint,
   rows = 3,
@@ -150,6 +151,7 @@ export function TextAreaField({
   label: string
   value: string
   onChange: (v: string) => void
+  onBlur?: () => void
   error?: string
   hint?: ReactNode
   rows?: number
@@ -164,6 +166,7 @@ export function TextAreaField({
         value={value}
         maxLength={maxLength}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, error, hint)}
         className="bg-white"

@@ -108,7 +108,7 @@ export function BulkActionDialog({
           {kind === 'reassign' ? <ContactFields idPrefix="bulk-to" value={contact} onChange={setContact} states={states} /> : null}
 
           <FormError>{error}</FormError>
-          <DialogFooter className="m-0 rounded-none border-0 bg-transparent p-0">
+          <DialogFooter>
             <Button type="button" variant="outline" className="h-9" onClick={onClose} disabled={pending}>
               Cancelar
             </Button>

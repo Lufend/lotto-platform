@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
-import { storageStatePath } from './admin-helpers'
+import { hydrated, storageStatePath } from './admin-helpers'
 import { demoTenantId, sql } from './db'
 import { lockResource, unlockResource } from './phone-lock'
 import { withTestIp } from './test-ip'
@@ -198,4 +198,61 @@ test('opciones: desactivar la insignia de verificado la quita del sitio; se rest
       unlockResource('demo-options')
     }
   }
+})
+
+test('contenido: los errores de la FAQ se marcan en cada pregunta (sin guardar)', async ({ page }) => {
+  await page.goto('/admin/configuracion/contenido')
+  const add = page.getByRole('button', { name: 'Agregar pregunta' })
+  await hydrated(add)
+  await add.click()
+  // La nueva pregunta es la última de la lista.
+  const items = page.getByRole('list', { name: 'Preguntas frecuentes' }).getByRole('listitem')
+  await expect(items.last().getByLabel(/^Texto de la pregunta \d+$/)).toHaveValue('')
+  const n = await items.count()
+  await page.getByLabel(`Respuesta ${n}`).fill('Solo respuesta')
+  let posts = 0
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.headers()['next-action']) posts++
+  })
+  await page.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Revisa los campos marcados.' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Revisa las preguntas marcadas.' })).toBeVisible()
+  const q = page.getByLabel(`Texto de la pregunta ${n}`)
+  await expect(q).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByText('Pregunta: es obligatorio.')).toBeVisible()
+  await expect(page.getByLabel(`Respuesta ${n}`)).not.toHaveAttribute('aria-invalid', 'true')
+  expect(posts).toBe(0)
+})
+
+test('opciones: aviso si los ajustes guardados eran inválidos', async ({ page }) => {
+  test.setTimeout(240_000)
+  await lockResource('demo-options', 200_000)
+  // Solo la clave que esta prueba toca; se restaura por SQL al valor exacto (o se quita si no existía).
+  const [snap] = await sql`select settings ? 'reservation_date_timezone' as has, settings->'reservation_date_timezone' as v from tenants where id = ${tenantId}`
+  try {
+    await sql`update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{reservation_date_timezone}', '"Marte/Base"') where id = ${tenantId}`
+    await page.goto('/admin/configuracion')
+    const notice = page.getByRole('status').filter({ hasText: 'Algunos ajustes guardados no eran válidos.' })
+    await expect(notice).toBeVisible()
+    await expect(notice).toContainText('Zona horaria para mostrar fechas')
+  } finally {
+    try {
+      if (snap.has && snap.v === null) {
+        // JSON null literal: `jsonb_set` con un parámetro NULL dejaría settings en NULL.
+        await sql`update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{reservation_date_timezone}', 'null'::jsonb) where id = ${tenantId}`
+      } else if (snap.has) {
+        await sql`update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{reservation_date_timezone}', ${sql.json(snap.v as never)}) where id = ${tenantId}`
+      } else {
+        await sql`update tenants set settings = settings - 'reservation_date_timezone' where id = ${tenantId}`
+      }
+    } finally {
+      unlockResource('demo-options')
+    }
+  }
+  // Restaurado exactamente (mismo JSON que antes).
+  const [after] = await sql`select settings ? 'reservation_date_timezone' as has, settings->'reservation_date_timezone' as v from tenants where id = ${tenantId}`
+  expect({ has: after.has, v: after.v }).toEqual({ has: snap.has, v: snap.v })
+  await page.goto('/admin/configuracion')
+  await expect(page.getByLabel('Mostrar folio')).toBeVisible()
+  await expect(page.getByText('Algunos ajustes guardados no eran válidos.')).toHaveCount(0)
 })

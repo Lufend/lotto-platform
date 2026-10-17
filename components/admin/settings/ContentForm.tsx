@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Field, TextAreaField, TextField } from '@/components/admin/raffles/fields'
 import { moveItem } from '@/components/admin/raffles/PrizeTab'
 import { saveContent } from '@/lib/admin/actions/tenant'
-import { contentSchema, issuesByKey } from '@/lib/admin/schemas'
+import { contentIssues, contentSchema } from '@/lib/admin/schemas'
 import { MX_STATES } from '@/lib/domain/states'
 import { PRIVACY_PROSE_CLASS, sanitizePrivacyHtml } from '@/lib/privacy-html'
 import { SaveBar, Section, useSectionSave } from './shared'
@@ -36,7 +36,7 @@ export function ContentForm({ initial }: { initial: ContentFormValues }) {
 
   const clientErrors = useMemo(() => {
     const r = contentSchema.safeParse(form)
-    return r.success ? {} : issuesByKey(r.error)
+    return r.success ? {} : contentIssues(r.error)
   }, [form])
   const errors: Record<string, string> = { ...serverErrors }
   for (const [k, v] of Object.entries(clientErrors)) if (submitted || touched.has(k)) errors[k] = v
@@ -44,6 +44,8 @@ export function ContentForm({ initial }: { initial: ContentFormValues }) {
   const set = <K extends keyof ContentFormValues>(key: K, value: ContentFormValues[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
     clearServerError(key)
+    // Los errores del servidor por pregunta (`faq.N.q`) dejan de corresponder al editar la lista.
+    if (key === 'faq') for (const k of Object.keys(serverErrors)) if (k.startsWith('faq.')) clearServerError(k)
   }
   const touch = (key: string) => setTouched((t) => (t.has(key) ? t : new Set(t).add(key)))
 
@@ -137,7 +139,7 @@ export function ContentForm({ initial }: { initial: ContentFormValues }) {
         />
       </Section>
 
-      <FaqEditor items={form.faq} onChange={(v) => set('faq', v)} error={errors.faq} />
+      <FaqEditor items={form.faq} onChange={(v) => set('faq', v)} onBlur={touch} error={errors.faq} errors={errors} />
 
       <PrivacyEditor value={form.privacy_notice_html} onChange={(v) => set('privacy_notice_html', v)} error={errors.privacy_notice_html} />
 
@@ -151,17 +153,27 @@ export function ContentForm({ initial }: { initial: ContentFormValues }) {
 function FaqEditor({
   items,
   onChange,
+  onBlur,
   error,
+  errors,
 }: {
   items: { q: string; a: string }[]
   onChange: (v: { q: string; a: string }[]) => void
+  /** Marca el campo `faq.N.q` / `faq.N.a` como tocado (su error se muestra desde entonces). */
+  onBlur: (key: string) => void
   error?: string
+  /** Errores visibles por clave; los de cada pregunta son `faq.N.q` y `faq.N.a`. */
+  errors: Record<string, string>
 }) {
   const update = (i: number, patch: Partial<{ q: string; a: string }>) =>
     onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)))
   return (
     <Section title="Preguntas frecuentes" description="Se muestran en el inicio del sitio, en este orden.">
-      {error ? <p className="text-xs font-medium text-red-700">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-xs font-medium text-red-700">
+          {error}
+        </p>
+      ) : null}
       {items.length === 0 ? (
         <p className="rounded-xl border border-dashed border-neutral-300 bg-white p-6 text-center text-sm text-neutral-500">Sin preguntas.</p>
       ) : (
@@ -189,8 +201,25 @@ function FaqEditor({
                   </Button>
                 </div>
               </div>
-              <TextField id={`faq-q-${i}`} label={`Texto de la pregunta ${i + 1}`} value={it.q} onChange={(v) => update(i, { q: v })} maxLength={200} />
-              <TextAreaField id={`faq-a-${i}`} label={`Respuesta ${i + 1}`} value={it.a} onChange={(v) => update(i, { a: v })} maxLength={2000} rows={2} />
+              <TextField
+                id={`faq-q-${i}`}
+                label={`Texto de la pregunta ${i + 1}`}
+                value={it.q}
+                onChange={(v) => update(i, { q: v })}
+                onBlur={() => onBlur(`faq.${i}.q`)}
+                error={errors[`faq.${i}.q`]}
+                maxLength={200}
+              />
+              <TextAreaField
+                id={`faq-a-${i}`}
+                label={`Respuesta ${i + 1}`}
+                value={it.a}
+                onChange={(v) => update(i, { a: v })}
+                onBlur={() => onBlur(`faq.${i}.a`)}
+                error={errors[`faq.${i}.a`]}
+                maxLength={2000}
+                rows={2}
+              />
             </li>
           ))}
         </ol>

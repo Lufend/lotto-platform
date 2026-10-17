@@ -27,7 +27,7 @@ export function RecoverForm({
         <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
           {RECOVERY_SENT}
         </p>
-        <Link href={loginHref} className="text-sm font-medium text-brand underline-offset-4 hover:underline">
+        <Link href={loginHref} className="text-sm font-medium text-brand-text underline-offset-4 hover:underline">
           Volver a iniciar sesión
         </Link>
       </div>
@@ -56,7 +56,7 @@ export function RecoverForm({
       <Button type="submit" className="h-10 w-full" disabled={pending}>
         {pending ? 'Enviando…' : 'Enviar enlace'}
       </Button>
-      <Link href={loginHref} className="block text-center text-sm font-medium text-brand underline-offset-4 hover:underline">
+      <Link href={loginHref} className="block text-center text-sm font-medium text-brand-text underline-offset-4 hover:underline">
         Volver a iniciar sesión
       </Link>
     </form>

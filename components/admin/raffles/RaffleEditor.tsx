@@ -128,7 +128,7 @@ export function RaffleEditor({
         <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
           <TabsList variant="line" aria-label="Secciones de la rifa" className="gap-2 border-b border-neutral-200">
             {TABS.map((t) => (
-              <TabsTrigger key={t} value={t} className="px-3 after:bg-brand data-[state=active]:font-semibold data-[state=active]:text-brand data-[state=active]:after:opacity-100">
+              <TabsTrigger key={t} value={t} className="px-3">
                 {TAB_LABELS[t]}
                 {errorTabs.has(t) ? (
                   <span className="size-1.5 rounded-full bg-red-600" aria-label="con errores" role="img" />

@@ -9,6 +9,7 @@ import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import {
   TENANT_RPC_FIELD_MESSAGES,
   brandSchema,
+  contentIssues,
   contentSchema,
   issuesByKey,
   tenantPatchSchema,
@@ -33,10 +34,11 @@ async function saveSection(
   schema: z.ZodType<Record<string, unknown>>,
   input: unknown,
   toPatch: (data: Record<string, unknown>) => Record<string, unknown> = (d) => d,
+  issues: (error: z.ZodError) => Record<string, string> = issuesByKey,
 ): Promise<TenantSaveResult> {
   const member = await requireMember(['admin', 'superadmin'])
   const parsed = schema.safeParse(input)
-  if (!parsed.success) return { ok: false, error: INVALID, fieldErrors: issuesByKey(parsed.error) }
+  if (!parsed.success) return { ok: false, error: INVALID, fieldErrors: issues(parsed.error) }
   const patch = tenantPatchSchema.safeParse(toPatch(parsed.data))
   if (!patch.success) return { ok: false, error: INVALID, fieldErrors: issuesByKey(patch.error) }
   // Logo: solo del bucket de este cliente (zod ya exigió el bucket del proyecto).
@@ -74,7 +76,7 @@ export async function saveContent(input: unknown): Promise<TenantSaveResult> {
     faq: (d.faq as { q: string; a: string }[]).map(({ q, a }) => ({ q: q.trim(), a: a.trim() })),
     // Mismo saneador que la página pública; solo si la sección trae la clave.
     ...('privacy_notice_html' in d ? { privacy_notice_html: cleanPrivacyHtml(d.privacy_notice_html as string | null) } : {}),
-  }))
+  }), contentIssues)
 }
 
 /** Opciones: el objeto `settings` completo (esquema estricto). */

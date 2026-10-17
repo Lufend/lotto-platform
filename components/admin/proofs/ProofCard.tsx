@@ -143,7 +143,7 @@ function ProofFile({ proof, onOpen }: { proof: ProofView; onOpen: () => void }) 
     return (
       <div className={`${box} flex-col gap-2`}>
         <FileText aria-hidden className="size-8 text-neutral-400" />
-        <a href={proof.file.url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-brand underline-offset-2 hover:underline">
+        <a href={proof.file.url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-brand-text underline-offset-2 hover:underline">
           Ver PDF
         </a>
       </div>

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { MESSAGES } from '@/lib/domain/messages'
 import { formatNumber } from '@/lib/domain/opportunities'
 import { normalizePhone } from '@/lib/domain/phone'
@@ -30,6 +30,8 @@ type Props = {
   source: 't' | 'f' | 'n' | 'v' | null
   showFolio: boolean
   pay: PayInfo
+  /** Destino del foco al cerrar si el botón que abrió el modal ya no existe (tras apartar se va la barra). */
+  fallbackFocus?: RefObject<HTMLElement | null>
   /** `reserved` = el servidor respondió con un resultado (hubo o no números apartados). */
   onClose: (reserved: boolean) => void
 }
@@ -45,7 +47,7 @@ const label = 'flex flex-col gap-1 text-sm font-semibold uppercase'
  * signo; envía a /api/reserve con una llave de idempotencia por apertura y muestra el resultado. Si el
  * siguiente paso es pagar, la misma ventana muestra las cuentas y el cargador con el teléfono del apartado.
  */
-export function ReserveModal({ raffle, selection, sign: initialSign, allowedStates, source, showFolio, pay, onClose }: Props) {
+export function ReserveModal({ raffle, selection, sign: initialSign, allowedStates, source, showFolio, pay, fallbackFocus, onClose }: Props) {
   const router = useRouter()
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -80,7 +82,12 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
     onClose(reserved.current)
   }, [onClose])
 
-  // Abrir como modal, foco al teléfono, bloquear el scroll; al cerrar, devolver el foco.
+  // Abrir como modal, foco al teléfono, bloquear el scroll; al cerrar, devolver el foco al botón que lo abrió
+  // o, si ya no está en la página (tras apartar se limpia la selección y se va la barra), a `fallbackFocus`.
+  const fallbackRef = useRef(fallbackFocus)
+  useEffect(() => {
+    fallbackRef.current = fallbackFocus
+  }, [fallbackFocus])
   useEffect(() => {
     const dlg = dialogRef.current
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -92,6 +99,7 @@ export function ReserveModal({ raffle, selection, sign: initialSign, allowedStat
       document.body.style.overflow = prevOverflow
       if (dlg?.open) dlg.close()
       if (opener?.isConnected) opener.focus()
+      else fallbackRef.current?.current?.focus()
     }
   }, [])
 

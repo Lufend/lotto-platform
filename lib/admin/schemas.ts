@@ -242,6 +242,32 @@ export function issuesByKey(error: z.ZodError): Record<string, string> {
   return out
 }
 
+/** Mensaje general de la FAQ cuando el problema está en preguntas concretas (marcadas una por una). */
+export const FAQ_ITEMS_MESSAGE = 'Revisa las preguntas marcadas.'
+
+/**
+ * Errores de zod de la FAQ por pregunta y campo: `faq.2.q` → mensaje (primer error de cada campo). Con alguno,
+ * la clave `faq` pasa a ser el aviso general (salvo errores de la lista, como "Máximo 30 preguntas.").
+ */
+export function faqItemErrors(error: z.ZodError): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const issue of error.issues) {
+    const [root, index, field] = issue.path
+    if (root !== 'faq' || typeof index !== 'number' || (field !== 'q' && field !== 'a')) continue
+    const key = `faq.${index}.${field}`
+    if (!out[key]) out[key] = issue.message
+  }
+  return out
+}
+
+/** `issuesByKey` más los errores por pregunta de la FAQ (`faq.N.q` / `faq.N.a`). */
+export function contentIssues(error: z.ZodError): Record<string, string> {
+  const out = issuesByKey(error)
+  const items = faqItemErrors(error)
+  if (Object.keys(items).length && !error.issues.some((i) => i.path[0] === 'faq' && i.path.length === 1)) out.faq = FAQ_ITEMS_MESSAGE
+  return { ...out, ...items }
+}
+
 /** Texto por clave que `admin_update_tenant` rechazó (DETAIL). */
 export const TENANT_RPC_FIELD_MESSAGES: Partial<Record<string, string>> = {
   name: 'Nombre no válido.',
