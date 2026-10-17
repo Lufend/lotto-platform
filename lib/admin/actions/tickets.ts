@@ -254,8 +254,9 @@ const importSchema = z
 
 /**
  * Importa un bloque de filas (≤ 500): agrupa por teléfono y signo → `admin_manual_reserve` (en partes de
- * `max_per_reservation`), hasta `IMPORT_CONCURRENCY` teléfonos a la vez (las partes de un mismo teléfono van en
- * serie), luego `admin_mark_paid` de los números con `paid` que quedaron apartados. El panel nunca reemplaza:
+ * `max_per_reservation`), hasta `IMPORT_CONCURRENCY` teléfonos a la vez: los grupos por signo y las partes de
+ * un mismo teléfono van en serie, así que su contacto nunca se escribe dos veces a la vez (en una rifa por signo
+ * también). Luego `admin_mark_paid` de los números con `paid` que quedaron apartados. El panel nunca reemplaza:
  * los ocupados vuelven en `rejected` y se reportan por fila. Solo admin. `last` = último bloque (refresca la tabla).
  * El reporte trae línea, número y motivo de cada fila que no quedó (nunca el teléfono).
  */
@@ -267,45 +268,60 @@ export async function importTickets(raffleId: string, rows: ImportRowInput[], la
   const { raffle, member } = ctx
   const summary = emptySummary()
 
+  // Unidad en paralelo: un teléfono. Sus grupos por signo (en el orden en que aparecen en el bloque) y sus partes
+  // van en serie: el contacto nunca se escribe dos veces a la vez.
   type Group = { contact: Contact; sign: number; rows: ImportRowInput[] }
-  const groups = new Map<string, Group>()
+  const byPhone = new Map<string, Map<number, Group>>()
   for (const r of parsed.data) {
     const phone = normalizePhone(r.phone)
     if (!phone) {
       summary.failures.push(...failRows([r], 'Teléfono inválido.'))
       continue
     }
-    const key = `${phone}:${r.sign}`
-    const g = groups.get(key) ?? { contact: { phone, name: r.name, lastName: r.last_name, state: r.state }, sign: r.sign, rows: [] }
+    const signs = byPhone.get(phone) ?? new Map<number, Group>()
+    const g = signs.get(r.sign) ?? { contact: { phone, name: r.name, lastName: r.last_name, state: r.state }, sign: r.sign, rows: [] }
     g.rows.push(r)
-    groups.set(key, g)
+    signs.set(r.sign, g)
+    byPhone.set(phone, signs)
   }
 
   const size = Math.max(1, raffle.max_per_reservation)
-  const results = await mapLimit([...groups.values()], IMPORT_CONCURRENCY, async (g) => {
+  const results = await mapLimit([...byPhone.values()], IMPORT_CONCURRENCY, async (signs) => {
     const out = { ...emptySummary(), wrote: false, toPay: [] as ImportRowInput[] }
-    for (let i = 0; i < g.rows.length; i += size) {
-      const part = g.rows.slice(i, i + size)
-      const payload = reservePayload(raffle, g.contact, part.map((r) => r.number), g.sign, randomUUID())
-      let res: Awaited<ReturnType<typeof rpc>>
-      try {
-        res = await rpc('admin_manual_reserve', { p_payload: payload })
-      } catch (err) {
-        logApiError('admin_import_reserve', err)
-        out.failures.push(...failRows(part, MESSAGES.internal))
-        continue
+    // Filas aún sin resultado: si algo inesperado lanza, solo esas se reportan como error (las ya apartadas no).
+    const pending = new Set([...signs.values()].flatMap((g) => g.rows))
+    try {
+      for (const g of signs.values()) {
+        for (let i = 0; i < g.rows.length; i += size) {
+          const part = g.rows.slice(i, i + size)
+          const payload = reservePayload(raffle, g.contact, part.map((r) => r.number), g.sign, randomUUID())
+          let res: Awaited<ReturnType<typeof rpc>>
+          try {
+            res = await rpc('admin_manual_reserve', { p_payload: payload })
+          } catch (err) {
+            logApiError('admin_import_reserve', err)
+            out.failures.push(...failRows(part, MESSAGES.internal))
+            for (const r of part) pending.delete(r)
+            continue
+          }
+          if (res.error) {
+            const code = rpcErrorCode(res.error)
+            if (code === 'internal') logApiError('admin_import_reserve', res.error)
+            out.failures.push(...failRows(part, message(code)))
+            for (const r of part) pending.delete(r)
+            continue
+          }
+          out.wrote = true
+          const { reserved, failures } = classifyReserve(part, res.data as ReserveResult)
+          out.reserved += reserved.length
+          out.failures.push(...failures)
+          out.toPay.push(...reserved.filter((r) => r.paid))
+          for (const r of part) pending.delete(r)
+        }
       }
-      if (res.error) {
-        const code = rpcErrorCode(res.error)
-        if (code === 'internal') logApiError('admin_import_reserve', res.error)
-        out.failures.push(...failRows(part, message(code)))
-        continue
-      }
-      out.wrote = true
-      const { reserved, failures } = classifyReserve(part, res.data as ReserveResult)
-      out.reserved += reserved.length
-      out.failures.push(...failures)
-      out.toPay.push(...reserved.filter((r) => r.paid))
+    } catch (err) {
+      logApiError('admin_import_group', err)
+      out.failures.push(...failRows([...pending], MESSAGES.internal))
     }
     return out
   })

@@ -221,7 +221,8 @@ function reportRows(failures: ImportFailure[], fileErrors: ImportError[], digits
 
 /** CSV del reporte (línea, número, motivo) para descargar. */
 function reportCsv(rows: ReportRow[]): string {
-  const q = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+  // Comillas si hay coma, punto y coma (Excel es-MX puede abrirlo con `;`), comillas o saltos.
+  const q = (v: string) => (/[",;\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
   const lines = ['linea,numero,motivo', ...rows.map((r) => [String(r.line || ''), r.value === '—' ? '' : q(r.value), q(r.reason)].join(','))]
   return '\uFEFF' + lines.join('\r\n') + '\r\n'
 }

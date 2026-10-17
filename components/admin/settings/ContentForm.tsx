@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -39,7 +39,21 @@ export function ContentForm({ initial }: { initial: ContentFormValues }) {
     return r.success ? {} : contentIssues(r.error)
   }, [form])
   const errors: Record<string, string> = { ...serverErrors }
-  for (const [k, v] of Object.entries(clientErrors)) if (submitted || touched.has(k)) errors[k] = v
+  // Los errores por pregunta (`faq.N.*`) se resuelven aparte (`faqError`): "tocado" va por id estable, no por índice.
+  for (const [k, v] of Object.entries(clientErrors)) if (!k.startsWith('faq.') && (submitted || touched.has(k))) errors[k] = v
+
+  // Id estable por pregunta (sigue a la pregunta al moverla o borrar otra).
+  const nextId = useRef(initial.faq.length)
+  const [faqIds, setFaqIds] = useState<number[]>(() => initial.faq.map((_, i) => i))
+  const faqError = (i: number, field: 'q' | 'a') => {
+    const key = `faq.${i}.${field}`
+    if (serverErrors[key]) return serverErrors[key]
+    return submitted || touched.has(`faq#${faqIds[i]}.${field}`) ? clientErrors[key] : undefined
+  }
+  const setFaq = (items: ContentFormValues['faq'], ids: number[]) => {
+    setFaqIds(ids)
+    set('faq', items)
+  }
 
   const set = <K extends keyof ContentFormValues>(key: K, value: ContentFormValues[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
@@ -139,7 +153,15 @@ export function ContentForm({ initial }: { initial: ContentFormValues }) {
         />
       </Section>
 
-      <FaqEditor items={form.faq} onChange={(v) => set('faq', v)} onBlur={touch} error={errors.faq} errors={errors} />
+      <FaqEditor
+        items={form.faq}
+        ids={faqIds}
+        newId={() => nextId.current++}
+        onChange={setFaq}
+        onBlur={(id, field) => touch(`faq#${id}.${field}`)}
+        error={errors.faq}
+        itemError={faqError}
+      />
 
       <PrivacyEditor value={form.privacy_notice_html} onChange={(v) => set('privacy_notice_html', v)} error={errors.privacy_notice_html} />
 
@@ -152,21 +174,28 @@ export function ContentForm({ initial }: { initial: ContentFormValues }) {
 
 function FaqEditor({
   items,
+  ids,
+  newId,
   onChange,
   onBlur,
   error,
-  errors,
+  itemError,
 }: {
   items: { q: string; a: string }[]
-  onChange: (v: { q: string; a: string }[]) => void
-  /** Marca el campo `faq.N.q` / `faq.N.a` como tocado (su error se muestra desde entonces). */
-  onBlur: (key: string) => void
+  /** Id estable de cada pregunta (misma posición que `items`). */
+  ids: number[]
+  newId: () => number
+  onChange: (items: { q: string; a: string }[], ids: number[]) => void
+  /** Marca como tocado un campo de la pregunta con ese id (su error se muestra desde entonces). */
+  onBlur: (id: number, field: 'q' | 'a') => void
   error?: string
-  /** Errores visibles por clave; los de cada pregunta son `faq.N.q` y `faq.N.a`. */
-  errors: Record<string, string>
+  /** Error visible del campo de la pregunta en la posición `i`. */
+  itemError: (i: number, field: 'q' | 'a') => string | undefined
 }) {
   const update = (i: number, patch: Partial<{ q: string; a: string }>) =>
-    onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)))
+    onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)), ids)
+  const move = (from: number, to: number) => onChange(moveItem(items, from, to), moveItem(ids, from, to))
+  const remove = (i: number) => onChange(items.filter((_, j) => j !== i), ids.filter((_, j) => j !== i))
   return (
     <Section title="Preguntas frecuentes" description="Se muestran en el inicio del sitio, en este orden.">
       {error ? (
@@ -179,11 +208,11 @@ function FaqEditor({
       ) : (
         <ol aria-label="Preguntas frecuentes" className="space-y-3">
           {items.map((it, i) => (
-            <li key={i} className="space-y-3 rounded-xl border border-neutral-200 bg-white p-3">
+            <li key={ids[i]} className="space-y-3 rounded-xl border border-neutral-200 bg-white p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-neutral-500">Pregunta {i + 1}</span>
                 <div className="flex gap-1">
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Subir pregunta ${i + 1}`} disabled={i === 0} onClick={() => onChange(moveItem(items, i, i - 1))}>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Subir pregunta ${i + 1}`} disabled={i === 0} onClick={() => move(i, i - 1)}>
                     <ArrowUp aria-hidden />
                   </Button>
                   <Button
@@ -192,11 +221,11 @@ function FaqEditor({
                     size="icon-sm"
                     aria-label={`Bajar pregunta ${i + 1}`}
                     disabled={i === items.length - 1}
-                    onClick={() => onChange(moveItem(items, i, i + 1))}
+                    onClick={() => move(i, i + 1)}
                   >
                     <ArrowDown aria-hidden />
                   </Button>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Quitar pregunta ${i + 1}`} onClick={() => onChange(items.filter((_, j) => j !== i))}>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Quitar pregunta ${i + 1}`} onClick={() => remove(i)}>
                     <Trash2 aria-hidden />
                   </Button>
                 </div>
@@ -206,8 +235,8 @@ function FaqEditor({
                 label={`Texto de la pregunta ${i + 1}`}
                 value={it.q}
                 onChange={(v) => update(i, { q: v })}
-                onBlur={() => onBlur(`faq.${i}.q`)}
-                error={errors[`faq.${i}.q`]}
+                onBlur={() => onBlur(ids[i], 'q')}
+                error={itemError(i, 'q')}
                 maxLength={200}
               />
               <TextAreaField
@@ -215,8 +244,8 @@ function FaqEditor({
                 label={`Respuesta ${i + 1}`}
                 value={it.a}
                 onChange={(v) => update(i, { a: v })}
-                onBlur={() => onBlur(`faq.${i}.a`)}
-                error={errors[`faq.${i}.a`]}
+                onBlur={() => onBlur(ids[i], 'a')}
+                error={itemError(i, 'a')}
                 maxLength={2000}
                 rows={2}
               />
@@ -224,7 +253,7 @@ function FaqEditor({
           ))}
         </ol>
       )}
-      <Button type="button" variant="outline" disabled={items.length >= MAX_FAQ} onClick={() => onChange([...items, { q: '', a: '' }])}>
+      <Button type="button" variant="outline" disabled={items.length >= MAX_FAQ} onClick={() => onChange([...items, { q: '', a: '' }], [...ids, newId()])}>
         <Plus aria-hidden />
         Agregar pregunta
       </Button>

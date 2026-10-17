@@ -35,3 +35,19 @@ test('mapLimit: respeta el límite y conserva el orden', async () => {
   expect(peak).toBe(3)
   expect(await mapLimit([], 4, async () => 1)).toEqual([])
 })
+
+test('mapLimit: si una tarea lanza, no empieza otras, espera las que están en curso y relanza', async () => {
+  const started: number[] = []
+  const finished: number[] = []
+  const p = mapLimit([1, 2, 3, 4, 5, 6], 2, async (v) => {
+    started.push(v)
+    await new Promise((r) => setTimeout(r, v === 1 ? 1 : 20))
+    if (v === 1) throw new Error('boom')
+    finished.push(v)
+    return v
+  })
+  await expect(p).rejects.toThrow('boom')
+  // 1 y 2 empezaron a la vez; tras el error de 1 no empieza ninguna más y 2 termina antes de relanzar.
+  expect(started).toEqual([1, 2])
+  expect(finished).toEqual([2])
+})

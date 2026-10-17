@@ -62,16 +62,26 @@ export function classifyReserve<R extends Row>(
   return { reserved, failures }
 }
 
-/** `fn` sobre cada elemento con a lo más `limit` en curso; resultados en el orden de `items`. */
+/**
+ * `fn` sobre cada elemento con a lo más `limit` en curso; resultados en el orden de `items`. Si `fn` lanza, no se
+ * empieza ningún elemento nuevo, se espera a que terminen los que están en curso (no quedan trabajos sueltos) y se
+ * relanza el primer error.
+ */
 export async function mapLimit<T, U>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<U>): Promise<U[]> {
   const out = new Array<U>(items.length)
   let next = 0
+  let failed: { error: unknown } | null = null
   const worker = async () => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const i = next++
-      out[i] = await fn(items[i], i)
+      try {
+        out[i] = await fn(items[i], i)
+      } catch (error) {
+        failed ??= { error }
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker))
+  if (failed) throw (failed as { error: unknown }).error
   return out
 }

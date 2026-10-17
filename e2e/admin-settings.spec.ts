@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
-import { hydrated, storageStatePath } from './admin-helpers'
+import { clearProxyCache, hydrated, storageStatePath } from './admin-helpers'
 import { demoTenantId, sql } from './db'
 import { lockResource, unlockResource } from './phone-lock'
 import { withTestIp } from './test-ip'
@@ -227,16 +227,20 @@ test('contenido: los errores de la FAQ se marcan en cada pregunta (sin guardar)'
 test('opciones: aviso si los ajustes guardados eran inválidos', async ({ page }) => {
   test.setTimeout(240_000)
   await lockResource('demo-options', 200_000)
-  // Solo la clave que esta prueba toca; se restaura por SQL al valor exacto (o se quita si no existía).
-  const [snap] = await sql`select settings ? 'reservation_date_timezone' as has, settings->'reservation_date_timezone' as v from tenants where id = ${tenantId}`
+  // Instantánea tras el candado: la clave que esta prueba toca y, para comprobar al final, el objeto completo.
+  const [snap] = await sql`
+    select settings ? 'reservation_date_timezone' as has, settings->'reservation_date_timezone' as v, settings as full_settings
+    from tenants where id = ${tenantId}`
   try {
-    await sql`update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{reservation_date_timezone}', '"Marte/Base"') where id = ${tenantId}`
-    await page.goto('/admin/configuracion')
-    const notice = page.getByRole('status').filter({ hasText: 'Algunos ajustes guardados no eran válidos.' })
-    await expect(notice).toBeVisible()
-    await expect(notice).toContainText('Zona horaria para mostrar fechas')
-  } finally {
     try {
+      await sql`update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{reservation_date_timezone}', '"Marte/Base"') where id = ${tenantId}`
+      await clearProxyCache()
+      await page.goto('/admin/configuracion')
+      const notice = page.getByRole('status').filter({ hasText: 'Algunos ajustes guardados no eran válidos.' })
+      await expect(notice).toBeVisible()
+      await expect(notice).toContainText('Zona horaria para mostrar fechas')
+    } finally {
+      // Solo esa clave, al JSON exacto (o se quita si no existía).
       if (snap.has && snap.v === null) {
         // JSON null literal: `jsonb_set` con un parámetro NULL dejaría settings en NULL.
         await sql`update tenants set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{reservation_date_timezone}', 'null'::jsonb) where id = ${tenantId}`
@@ -245,14 +249,20 @@ test('opciones: aviso si los ajustes guardados eran inválidos', async ({ page }
       } else {
         await sql`update tenants set settings = settings - 'reservation_date_timezone' where id = ${tenantId}`
       }
-    } finally {
-      unlockResource('demo-options')
     }
+    // Restaurado exactamente, aún con el candado.
+    const [after] = await sql`select settings ? 'reservation_date_timezone' as has, settings->'reservation_date_timezone' as v from tenants where id = ${tenantId}`
+    expect({ has: after.has, v: after.v }).toEqual({ has: snap.has, v: snap.v })
+    // Invalidar cachés tras escribir por SQL: guardado sin cambios de Opciones (Server Action → updateTag) y caché
+    // del proxy. El formulario carga lo restaurado, así que el objeto guardado es el mismo.
+    await page.goto('/admin/configuracion')
+    await expect(page.getByLabel('Mostrar folio')).toBeVisible()
+    await expect(page.getByText('Algunos ajustes guardados no eran válidos.')).toHaveCount(0)
+    await save(page)
+    await clearProxyCache()
+    const [final] = await sql`select settings as full_settings from tenants where id = ${tenantId}`
+    expect(final.full_settings).toEqual(snap.full_settings)
+  } finally {
+    unlockResource('demo-options')
   }
-  // Restaurado exactamente (mismo JSON que antes).
-  const [after] = await sql`select settings ? 'reservation_date_timezone' as has, settings->'reservation_date_timezone' as v from tenants where id = ${tenantId}`
-  expect({ has: after.has, v: after.v }).toEqual({ has: snap.has, v: snap.v })
-  await page.goto('/admin/configuracion')
-  await expect(page.getByLabel('Mostrar folio')).toBeVisible()
-  await expect(page.getByText('Algunos ajustes guardados no eran válidos.')).toHaveCount(0)
 })

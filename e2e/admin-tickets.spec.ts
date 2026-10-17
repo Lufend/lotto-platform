@@ -170,6 +170,13 @@ test.describe('admin', () => {
     expect(downloads).toBe(0)
     await page.unroute('**/admin/boletos/export?**')
 
+    // Una respuesta 200 que no es CSV (p. ej. HTML) tampoco se guarda.
+    await page.route('**/admin/boletos/export?**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<html>login</html>' }))
+    await page.getByRole('link', { name: 'Exportar CSV' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo exportar: Ocurrió un error' })).toBeVisible()
+    await page.unroute('**/admin/boletos/export?**')
+    expect(downloads).toBe(0)
+
     // Importar CSV: vista previa con errores por línea, luego resumen. El número ya ocupado (nums[0]) se rechaza, no se reemplaza.
     await page.getByRole('button', { name: 'Importar CSV' }).click()
     const imp = page.getByRole('dialog', { name: 'Importar CSV' })
@@ -204,6 +211,15 @@ test.describe('admin', () => {
     await page.goto(`/admin/boletos?rifa=D001&q=${PHONE}&page=3`)
     await expect(page).not.toHaveURL(/page=/)
     await expect(rowBoxes(page)).toHaveCount(3)
+
+    // Sesión vencida (sin cookies en este contexto; la sesión guardada sigue válida para otras specs): el proxy
+    // redirige al login y el HTML no se guarda como CSV: aviso en pantalla, sin descarga.
+    let late = 0
+    page.on('download', () => late++)
+    await page.context().clearCookies()
+    await page.getByRole('link', { name: 'Exportar CSV' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo exportar: Tu sesión expiró, vuelve a iniciar sesión.' })).toBeVisible()
+    expect(late).toBe(0)
   })
 })
 

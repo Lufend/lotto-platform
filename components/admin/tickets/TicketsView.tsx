@@ -21,6 +21,8 @@ import { SELECT_CLASS, type RaffleInfo } from './shared'
 
 const nf = (n: number) => n.toLocaleString('es-MX')
 
+const SESSION_EXPIRED = 'Tu sesión expiró, vuelve a iniciar sesión.'
+
 /**
  * Pantalla de Boletos (cliente). Filtros y página viven en la URL (la tabla se pinta en el servidor);
  * la selección es estado local y se reinicia al cambiar de página o filtros (la página monta con `key`).
@@ -86,11 +88,21 @@ export function TicketsView({
     setExportError(null)
     setExporting(true)
     try {
-      const res = await fetch(exportHref, { cache: 'no-store' })
+      // Sin seguir redirecciones: con la sesión vencida el proxy manda al login y `fetch` guardaría su HTML como CSV.
+      const res = await fetch(exportHref, { cache: 'no-store', redirect: 'manual' })
+      if (res.type === 'opaqueredirect' || res.redirected || res.status === 401) {
+        setExportError(SESSION_EXPIRED)
+        return
+      }
       if (!res.ok) {
         const isText = (res.headers.get('content-type') ?? '').startsWith('text/plain')
         const msg = isText ? (await res.text().catch(() => '')).trim().slice(0, 200) : ''
         setExportError(msg || MESSAGES.internal)
+        return
+      }
+      // Solo un CSV se guarda como CSV (cualquier otra respuesta, p. ej. una página HTML, es un error).
+      if (!(res.headers.get('content-type') ?? '').startsWith('text/csv')) {
+        setExportError(MESSAGES.internal)
         return
       }
       // Si el servidor corta el flujo a la mitad, `blob()` falla: no se guarda un CSV incompleto.

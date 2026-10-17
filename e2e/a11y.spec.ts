@@ -1,13 +1,14 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { hydrated, storageStatePath } from './admin-helpers'
-import { demoTenantId, freeNumbers, sql } from './db'
-import { lockTestPhone, unlockTestPhone } from './phone-lock'
+import { clearProxyCache, hydrated, storageStatePath } from './admin-helpers'
+import { createSiteTenant, demoTenantId, freeNumbers, newTestSlug, siteUrl, sql } from './db'
+import { lockResource, lockTestPhone, unlockResource, unlockTestPhone } from './phone-lock'
+import { deleteTestTenant } from './platform-helpers'
 import { withTestIp } from './test-ip'
 
 /*
  * Pase de accesibilidad con axe-core: sitio público (inicio, lista, apartado con pago y carga, pagos,
- * verificador) y panel (todas las secciones). Criterio: 0 violaciones serias o críticas. No se desactiva
+ * verificador, boleto digital, aviso de privacidad, 404, ruleta pública) y panel (todas las secciones). Criterio: 0 violaciones serias o críticas. No se desactiva
  * ninguna regla. También: objetivos táctiles de la barra de selección ≥ 44 px y foco tras cerrar el modal
  * de apartado.
  *
@@ -78,8 +79,9 @@ async function select(page: Page, n: number) {
 }
 
 test.describe('sitio público', () => {
-  test('inicio, pagos y lista sin violaciones serias', async ({ page }) => {
-    for (const path of ['/', '/pagos', '/D001-lista']) {
+  test('inicio, pagos, lista, aviso de privacidad y 404 sin violaciones serias', async ({ page }) => {
+    // `/D001` sola no es una página de rifa (las rifas son /CODE-lista|verificador|boleto): se revisa su 404.
+    for (const path of ['/', '/pagos', '/D001-lista', '/aviso-privacidad', '/D001']) {
       await page.goto(path)
       await page.waitForLoadState('networkidle')
       await expectNoSerious(page, path)
@@ -145,6 +147,99 @@ test.describe('sitio público', () => {
     await page.getByRole('button', { name: 'BUSCAR' }).click()
     await expect(page.getByRole('region', { name: 'Subir comprobante de pago' })).toBeVisible()
     await expectNoSerious(page, 'verificador con resultados')
+
+    // Boleto digital (detalle del boleto apartado).
+    await page.goto(`/D001-boleto?n=${n}`)
+    await expect(page.getByRole('article', { name: `Boleto ${pad(n)}` })).toBeVisible()
+    await expectNoSerious(page, 'boleto digital')
+  })
+})
+
+test.describe('rifa con oportunidades (cliente propio)', () => {
+  // Cliente `e2e-<rand>` con una rifa con oportunidades (D001 de demo no tiene): se borra por id al terminar.
+  const SLUG = newTestSlug()
+  let siteId: string | null = null
+  test.use({ baseURL: siteUrl(SLUG) })
+
+  test.beforeAll(async () => {
+    const t = await createSiteTenant('Rifas A11y E2E', SLUG)
+    siteId = t.id
+    const [r] = await sql<{ id: string }[]>`
+      insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date,
+                           is_active, is_ready_for_sale, opportunity_offsets, max_per_reservation)
+      values (${t.id}, 'DOPP', 'Rifa oportunidades', 'Rifa oportunidades', 100, 3, 1, now() + interval '30 days',
+              true, true, '{100}', 50)
+      returning id`
+    await sql`insert into raffle_price_packages (tenant_id, raffle_id, qty, total) values (${t.id}, ${r.id}, 1, 59)`
+  })
+  test.afterAll(async () => {
+    if (siteId) await deleteTestTenant(siteId)
+  })
+
+  test('"Oportunidades" de la barra mide ≥ 44 px de alto y sin violaciones serias', async ({ page }) => {
+    await page.goto('/DOPP-lista')
+    const cell = page.getByRole('grid', { name: 'Boletos' }).getByRole('button', { name: '001', exact: true })
+    await hydrated(cell)
+    await cell.click()
+    const summary = bar(page).locator('summary')
+    await expect(summary).toHaveText('Oportunidades')
+    const box = await summary.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    await expectNoSerious(page, 'lista con oportunidades')
+  })
+})
+
+test.describe('ruleta pública (demo, candado demo-options)', () => {
+  test.use({ storageState: storageStatePath('admin') })
+
+  /** Marca/desmarca "Ruleta pública" en Opciones y guarda (Server Action → invalida); vacía la caché del proxy. */
+  async function setRoulettePublic(page: Page, value: boolean) {
+    await page.goto('/admin/configuracion')
+    const box = page.getByLabel('Ruleta pública')
+    await hydrated(box)
+    if ((await box.isChecked()) !== value) {
+      await box.setChecked(value)
+      const done = page.waitForResponse((r) => r.request().method() === 'POST' && r.request().headers()['next-action'] !== undefined)
+      await page.getByRole('button', { name: 'Guardar' }).click()
+      expect((await done).ok()).toBe(true)
+      await expect(page.getByText('Cambios guardados').first()).toBeVisible()
+    }
+    await clearProxyCache()
+  }
+
+  test('/ruleta sin violaciones serias (se activa y se restaura el valor exacto)', async ({ page }) => {
+    test.setTimeout(240_000)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await lockResource('demo-options', 200_000)
+    const [snap] = await sql`select settings ? 'roulette_public' as has, settings->'roulette_public' as v from tenants where id = ${tenantId}`
+    try {
+      try {
+        await setRoulettePublic(page, true)
+        await page.goto('/ruleta')
+        await expect(page.getByRole('heading', { name: 'RULETA', level: 1 })).toBeVisible()
+        await expectNoSerious(page, '/ruleta')
+      } finally {
+        await setRoulettePublic(page, snap.v === true)
+        // Si la clave no existía o no era booleana, se deja exactamente como estaba.
+        const [cur] = await sql`select settings ? 'roulette_public' as has, settings->'roulette_public' as v from tenants where id = ${tenantId}`
+        if (cur.has !== snap.has || JSON.stringify(cur.v) !== JSON.stringify(snap.v)) {
+          if (snap.has && snap.v === null) {
+            await sql`update tenants set settings = jsonb_set(settings, '{roulette_public}', 'null'::jsonb) where id = ${tenantId}`
+          } else if (snap.has) {
+            await sql`update tenants set settings = jsonb_set(settings, '{roulette_public}', ${sql.json(snap.v as never)}) where id = ${tenantId}`
+          } else {
+            await sql`update tenants set settings = settings - 'roulette_public' where id = ${tenantId}`
+          }
+          await clearProxyCache()
+        }
+      }
+      const [after] = await sql`select settings ? 'roulette_public' as has, settings->'roulette_public' as v from tenants where id = ${tenantId}`
+      expect({ has: after.has, v: after.v }).toEqual({ has: snap.has, v: snap.v })
+    } finally {
+      unlockResource('demo-options')
+    }
   })
 })
 
