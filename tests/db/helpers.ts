@@ -88,26 +88,43 @@ async function runAs<T>(role: string, claims: string, fn: (tx: Tx) => Promise<T>
   return result
 }
 
+/** Cubeta de ventana fija actual, como la calcula `hit_rate_limit` (`date_bin(ventana, now(), epoch)`). */
+async function rateWindow(window: string): Promise<string> {
+  const [{ w }] = await sql`select date_bin(${window}::interval, now(), timestamptz 'epoch')::text as w`
+  return w as string
+}
+
 /**
- * Llama `call(i)` hasta el primer error `rate_limited`, como máximo 2·limit + 1 veces. Los límites cuentan por
- * cubeta de ventana fija: si la serie cruza de cubeta el contador vuelve a 0 una vez, así que el primer rechazo
- * llega entre la llamada limit + 1 y la 2·limit + 1 sin importar el segundo del reloj en que empiece. Cualquier
- * otro error se relanza. Devuelve cuántas llamadas pasaron y el mensaje del rechazo (null si nunca llegó).
+ * Prueba un límite de ventana fija sin depender del reloj y de forma exacta. `attempt(n)` prepara una llave
+ * nueva (IP, teléfono…) y devuelve la llamada `call(i)`; se hacen hasta `limit + 1` llamadas y se para en el
+ * primer `rate_limited` (cualquier otro error se relanza). Se anota la cubeta antes y después: si no cambió,
+ * todas las llamadas cayeron en la misma ventana y el resultado es exacto (`ok === limit` y luego el
+ * rechazo). Si la serie cruzó de ventana, se repite UNA vez con otra llave (ya al inicio de una ventana
+ * nueva, así que no vuelve a cruzar: la serie dura segundos y la ventana ≥ 1 min). Devuelve `ok`, el
+ * mensaje del rechazo (null si no llegó: el límite sería mayor) y cuántos intentos hizo.
  */
 export async function untilRateLimited(
   limit: number,
-  call: (i: number) => Promise<unknown>,
-): Promise<{ ok: number; error: string | null }> {
-  let ok = 0
-  for (let i = 0; i < 2 * limit + 1; i++) {
-    try {
-      await call(i)
-      ok++
-    } catch (e) {
-      const message = (e as Error).message ?? String(e)
-      if (/rate_limited/.test(message)) return { ok, error: message }
-      throw e
+  window: '1 minute' | '10 minutes',
+  attempt: (n: number) => Promise<(i: number) => Promise<unknown>> | ((i: number) => Promise<unknown>),
+): Promise<{ ok: number; error: string | null; attempts: number }> {
+  for (let n = 0; n < 2; n++) {
+    const call = await attempt(n)
+    const before = await rateWindow(window)
+    let ok = 0
+    let error: string | null = null
+    for (let i = 0; i < limit + 1; i++) {
+      try {
+        await call(i)
+        ok++
+      } catch (e) {
+        const message = (e as Error).message ?? String(e)
+        if (!/rate_limited/.test(message)) throw e
+        error = message
+        break
+      }
     }
+    if ((await rateWindow(window)) === before) return { ok, error, attempts: n + 1 }
   }
-  return { ok, error: null }
+  throw new Error('La serie cruzó de ventana dos veces seguidas: no se puede medir el límite exacto')
 }

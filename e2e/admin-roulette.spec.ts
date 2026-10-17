@@ -1,19 +1,22 @@
 import { test, expect, type Page } from '@playwright/test'
-import { storageStatePath } from './admin-helpers'
+import { credentials, storageStatePath } from './admin-helpers'
 import { demoTenantId, sql } from './db'
 import { withTestIp } from './test-ip'
 
 // Ruleta y ganadores sobre una rifa fija de esta spec en el cliente demo: DRULETA (inactiva, no se ve en el
 // sitio), 100 boletos, con UN solo boleto pagado (el de esta spec). Así el giro siempre cae en ese boleto y
 // las aserciones del titular son deterministas; no comparte boletos ni ganador con otras specs (D001 queda
-// intacta). Limpieza: la rifa por id (cascada: boletos, apartados, giros, paquetes), su auditoría y el
-// contacto de prueba.
+// intacta). Limpieza: solo la rifa con este código Y el nombre/título de la fixture (nunca una rifa del
+// usuario que se llamara igual), por id (cascada: boletos, apartados, giros, paquetes); de su auditoría solo
+// las filas del usuario admin e2e; y el contacto de prueba.
 const PHONE = '8990004141'
 const CODE = 'DRULETA'
+const FIXTURE_NAME = 'Rifa ruleta E2E'
 test.describe.configure({ mode: 'serial' })
 test.use(withTestIp('admin-roulette'))
 
 let tenantId = ''
+let adminUserId: string | null = null
 const raffle = { id: '', start_from: 1, total_tickets: 100, digits: 3 }
 const paidNumber = 37
 const freeNumber = 58
@@ -24,9 +27,14 @@ const pad = (n: number) => String(n).padStart(raffle.digits, '0')
 const phoneRe = () => new RegExp(PHONE.split('').join('\\D*'))
 
 async function cleanup() {
-  const old = await sql<{ id: string }[]>`select id from raffles where tenant_id = ${tenantId} and code = ${CODE}`
+  const old = await sql<{ id: string }[]>`
+    select id from raffles
+    where tenant_id = ${tenantId} and code = ${CODE} and name = ${FIXTURE_NAME} and title = ${FIXTURE_NAME}`
   for (const r of old) {
-    await sql`delete from audit_log where tenant_id = ${tenantId} and entity = 'raffle' and entity_id = ${r.id}`
+    if (adminUserId) {
+      await sql`delete from audit_log
+        where tenant_id = ${tenantId} and entity = 'raffle' and entity_id = ${r.id} and user_id = ${adminUserId}`
+    }
     await sql`delete from raffles where tenant_id = ${tenantId} and id = ${r.id}`
   }
   await sql`delete from contacts where tenant_id = ${tenantId} and phone = ${PHONE}`
@@ -34,11 +42,13 @@ async function cleanup() {
 
 test.beforeAll(async () => {
   tenantId = await demoTenantId()
+  const [u] = await sql<{ id: string }[]>`select id from auth.users where email = ${credentials('admin').email}`
+  adminUserId = u?.id ?? null
   await cleanup()
   await sql.begin(async (tx) => {
     const [r] = await tx<{ id: string }[]>`
       insert into raffles (tenant_id, code, name, title, total_tickets, digits, start_from, draw_date, is_active, is_ready_for_sale)
-      values (${tenantId}, ${CODE}, 'Rifa ruleta E2E', 'Rifa ruleta E2E', ${raffle.total_tickets}, ${raffle.digits},
+      values (${tenantId}, ${CODE}, ${FIXTURE_NAME}, ${FIXTURE_NAME}, ${raffle.total_tickets}, ${raffle.digits},
               ${raffle.start_from}, now() + interval '15 days', false, false)
       returning id`
     raffle.id = r.id

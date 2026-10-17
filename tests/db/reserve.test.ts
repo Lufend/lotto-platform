@@ -192,24 +192,30 @@ describe('reserve_tickets', () => {
     await expect(reserve(payload({ numbers }))).rejects.toThrow(/invalid_input/)
   })
 
-  test('límite por teléfono (5/min): el primer rechazo llega tras ≥ 5 apartados, sin depender del minuto', async () => {
-    const phone = rndPhone()
-    const r = await untilRateLimited(5, async (i) => {
-      const res = await reserve(payload({ phone, numbers: [600 + i] }))
-      expect(res.ok).toEqual([600 + i])
+  test('límite por teléfono: exactamente 5 apartados por minuto, sin depender del minuto', async () => {
+    const r = await untilRateLimited(5, '1 minute', (n) => {
+      const phone = rndPhone()
+      return async (i) => {
+        const num = 600 + n * 20 + i
+        const res = await reserve(payload({ phone, numbers: [num] }))
+        expect(res.ok).toEqual([num])
+      }
     })
+    expect(r.ok).toBe(5)
     expect(r.error).toMatch(/rate_limited/)
-    expect(r.ok).toBeGreaterThanOrEqual(5)
   })
 
-  test('límite por IP (10/min): el primer rechazo llega tras ≥ 10 apartados, sin depender del minuto', async () => {
-    const ip = nextIp()
-    const r = await untilRateLimited(10, async (i) => {
-      const res = await reserve(payload({ numbers: [700 + i] }), ip)
-      expect(res.ok).toEqual([700 + i])
+  test('límite por IP: exactamente 10 apartados por minuto, sin depender del minuto', async () => {
+    const r = await untilRateLimited(10, '1 minute', (n) => {
+      const ip = nextIp()
+      return async (i) => {
+        const num = 700 + n * 20 + i
+        const res = await reserve(payload({ numbers: [num] }), ip)
+        expect(res.ok).toEqual([num])
+      }
     })
+    expect(r.ok).toBe(10)
     expect(r.error).toMatch(/rate_limited/)
-    expect(r.ok).toBeGreaterThanOrEqual(10)
   })
 
   test('folio con nombre corto y acentos', async () => {
@@ -240,11 +246,13 @@ describe('reserve_tickets', () => {
     expect(x.unpaid).toEqual([])
   })
 
-  test('lookup_contact límite por IP (30/min), sin depender del minuto', async () => {
-    const ip = nextIp()
-    const r = await untilRateLimited(30, () => sql`select lookup_contact(${t.tenantId}, ${rndPhone()}, ${ip})`)
+  test('lookup_contact límite por IP: exactamente 30 por minuto, sin depender del minuto', async () => {
+    const r = await untilRateLimited(30, '1 minute', () => {
+      const ip = nextIp()
+      return () => sql`select lookup_contact(${t.tenantId}, ${rndPhone()}, ${ip})`
+    })
+    expect(r.ok).toBe(30)
     expect(r.error).toMatch(/rate_limited/)
-    expect(r.ok).toBeGreaterThanOrEqual(30)
   })
 })
 

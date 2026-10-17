@@ -126,22 +126,26 @@ describe('lookup_tickets', () => {
     expect((await q('5')).proofs).toEqual([])
     expect((await q(rndPhone())).proofs).toEqual([])
   })
-  test('límite 30/min por IP (sin depender del minuto)', async () => {
-    const ip = nextIp()
-    const r = await untilRateLimited(30, () => lookup('10', null, ip))
+  test('límite por IP: exactamente 30 por minuto (sin depender del minuto)', async () => {
+    const r = await untilRateLimited(30, '1 minute', () => {
+      const ip = nextIp()
+      return () => lookup('10', null, ip)
+    })
+    expect(r.ok).toBe(30)
     expect(r.error).toMatch(/rate_limited/)
-    expect(r.ok).toBeGreaterThanOrEqual(30)
   })
 })
 
 describe('lookup_tickets sin IP', () => {
   test('IP nula comparte el cubo unknown y se limita', async () => {
     const t = await tenant()
-    await sql`delete from rate_limits where key = 'lookup:ip:unknown'`
-    // Sin depender del minuto: el primer rechazo llega tras ≥ 30 llamadas (≤ 61 aunque se cruce de cubeta).
-    const r = await untilRateLimited(30, () => sql`select lookup_tickets(${t.tenantId}, ${t.raffleId}, '10', ${null}, ${null}) as r`)
+    // Exacto y sin depender del minuto; cada intento parte del cubo `unknown` vacío (la llave es fija).
+    const r = await untilRateLimited(30, '1 minute', async () => {
+      await sql`delete from rate_limits where key = 'lookup:ip:unknown'`
+      return () => sql`select lookup_tickets(${t.tenantId}, ${t.raffleId}, '10', ${null}, ${null}) as r`
+    })
+    expect(r.ok).toBe(30)
     expect(r.error).toMatch(/rate_limited/)
-    expect(r.ok).toBeGreaterThanOrEqual(30)
   })
 })
 
@@ -229,11 +233,13 @@ describe('proof_precheck', () => {
     const other = await tenant()
     expect(await err(check(rndPhone(), other.tenantId))).toMatch(/not_found/)
   })
-  test('límite proof:phone 5 por 10 min → rate_limited (sin depender del reloj)', async () => {
-    const r0 = await reserve(t, [74])
-    const r = await untilRateLimited(5, () => check(r0.phone))
+  test('límite proof:phone: exactamente 5 por 10 min (sin depender del reloj)', async () => {
+    const r = await untilRateLimited(5, '10 minutes', async (n) => {
+      const r0 = await reserve(t, [74 + n * 2])
+      return () => check(r0.phone)
+    })
+    expect(r.ok).toBe(5)
     expect(r.error).toMatch(/rate_limited/)
-    expect(r.ok).toBeGreaterThanOrEqual(5)
   })
 
 })

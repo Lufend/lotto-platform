@@ -77,7 +77,7 @@ test('los resultados del buscador se limpian al cambiar de signo', async ({ page
 })
 
 test('una maquinita en curso no agrega números al cambiar de signo', async ({ page }) => {
-  // Sin animación: al llegar la respuesta los números se agregarían en el acto (sin el temporizador de 1.2 s).
+  // Sin animación: si la respuesta llegara a procesarse, los números se agregarían en el acto.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
@@ -92,11 +92,14 @@ test('una maquinita en curso no agrega números al cambiar de signo', async ({ p
   const req = page.waitForRequest('**/api/raffles/*/random*')
   await page.getByRole('button', { name: 'GIRAR' }).click()
   const sent = await req
+  // Cambiar de signo remonta la maquinita (key={sign}) y cancela su fetch: esa misma petición termina como
+  // abortada, así que su respuesta nunca llega a la página (no hay nada que esperar después).
+  const aborted = page.waitForEvent('requestfailed', { predicate: (r) => r === sent })
   await signSelect(page).selectOption({ label: 'Tauro' })
   release()
-  // La petición se cancela al cambiar de signo o termina: en ambos casos la maquinita ya no debe agregar nada.
-  await sent.response().then((r) => r?.finished()).catch(() => {})
-  // Un clic posterior en la cuadrícula: la barra muestra solo ese número (la maquinita no agregó 3).
+  expect((await aborted).failure()?.errorText).toMatch(/ABORTED|cancel/i)
+  await expect(bar(page)).toHaveCount(0)
+  // Y la selección sigue funcionando: un clic agrega exactamente ese número.
   const cell = grid(page).getByRole('button', { name: '001', exact: true })
   await cell.click()
   await expect(cell).toHaveAttribute('aria-pressed', 'true')
