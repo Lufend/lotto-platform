@@ -2,10 +2,16 @@
 
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { isTaken } from '@/lib/domain/bitmap'
+import { availableInto, isTaken } from '@/lib/domain/bitmap'
 import { formatNumber } from '@/lib/domain/opportunities'
 
 const ROW_HEIGHT = 44
+/**
+ * Boletos por bloque. La altura virtual de la cuadrícula es filas × 44 px: con un millón de boletos en una
+ * pantalla angosta (3 columnas) serían ~14.7 M px, cerca del alto máximo de un elemento en Firefox (~17.9 M px).
+ * Por bloques de 100 000 queda en ≤ 1.5 M px y el selector de bloque solo aparece en rifas más grandes.
+ */
+export const GRID_BLOCK = 100_000
 
 type Props = {
   total: number
@@ -19,21 +25,12 @@ type Props = {
   onToggle: (n: number) => void
 }
 
-/** Números libres (cuando la rifa oculta los ocupados): solo esos se virtualizan. */
-function availableNumbers(bits: Uint8Array, total: number, startFrom: number): Int32Array {
-  const out = new Int32Array(total)
-  let k = 0
-  for (let i = 0; i < total; i++) {
-    if ((bits[i >> 3] & (1 << (i & 7))) === 0) out[k++] = startFrom + i
-  }
-  return out.subarray(0, k)
-}
-
 /**
  * Cuadrícula de boletos virtualizada por filas (@tanstack/react-virtual) dentro de un contenedor
  * de ~60vh. Ocupa todo el ancho de la ventana (sale del contenedor de 520 px: márgenes de 16 px,
  * máx. 1400 px centrado). Columnas = floor(ancho / (digits*10+20)), sin tope. Libre blanco, ocupado
- * gris oscuro (deshabilitado), seleccionado color de marca.
+ * gris oscuro (deshabilitado), seleccionado color de marca. Rifas de más de 100 000 boletos (o libres, si se
+ * ocultan los ocupados) se muestran por bloques de 100 000 con un selector sobre la cuadrícula.
  */
 export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected, stale, onRefresh, onToggle }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -48,12 +45,28 @@ export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected
   }, [])
 
   const cols = Math.max(1, Math.floor((width || 320) / (digits * 10 + 20)))
+  // Con ocupados ocultos solo se virtualizan los libres. El buffer (4 B por boleto) se reserva una vez por
+  // tamaño de rifa y se reescribe en cada mapa nuevo (cada 30 s o por Realtime), en vez de 4 MB nuevos por
+  // refresco en una rifa de un millón.
+  const buffer = useMemo(() => (showTaken ? null : new Int32Array(total)), [showTaken, total])
   const available = useMemo(
-    () => (bits && !showTaken ? availableNumbers(bits, total, startFrom) : null),
-    [bits, showTaken, total, startFrom],
+    () => (bits && buffer ? availableInto(bits, total, startFrom, buffer) : null),
+    [bits, buffer, total, startFrom],
   )
   const count = available ? available.length : total
-  const rows = bits ? Math.ceil(count / cols) : 0
+  const at = (idx: number) => (available ? available[idx] : startFrom + idx)
+
+  // Bloque actual (índices [blockStart, blockStart + blockLen) de la lista); se acota si la lista se achica.
+  const blocks = Math.max(1, Math.ceil(count / GRID_BLOCK))
+  const [blockState, setBlock] = useState(0)
+  const block = Math.min(blockState, blocks - 1)
+  const blockStart = block * GRID_BLOCK
+  const blockLen = Math.max(0, Math.min(GRID_BLOCK, count - blockStart))
+  const rows = bits ? Math.ceil(blockLen / cols) : 0
+  const goToBlock = (b: number) => {
+    setBlock(b)
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }
 
   // eslint-disable-next-line react-hooks/incompatible-library -- el virtualizador devuelve funciones no memoizables; este componente no depende del React Compiler
   const virtualizer = useVirtualizer({
@@ -78,6 +91,44 @@ export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected
           Lista desactualizada — toca para recargar
         </button>
       ) : null}
+      {bits && blocks > 1 ? (
+        <div className="flex items-center gap-2" data-testid="ticket-grid-blocks">
+          <button
+            type="button"
+            onClick={() => goToBlock(block - 1)}
+            disabled={block === 0}
+            aria-label="Bloque anterior"
+            className="min-h-11 min-w-11 rounded-xl border-2 border-neutral-300 bg-white px-3 text-lg font-semibold disabled:opacity-40"
+          >
+            ‹
+          </button>
+          <select
+            aria-label="Bloque de boletos"
+            value={block}
+            onChange={(e) => goToBlock(Number(e.target.value))}
+            className="min-h-11 flex-1 rounded-xl border-2 border-neutral-300 bg-white px-3 text-base tabular-nums"
+          >
+            {Array.from({ length: blocks }, (_, b) => {
+              const first = b * GRID_BLOCK
+              const last = Math.min(first + GRID_BLOCK, count) - 1
+              return (
+                <option key={b} value={b}>
+                  {formatNumber(at(first), digits)} – {formatNumber(at(last), digits)}
+                </option>
+              )
+            })}
+          </select>
+          <button
+            type="button"
+            onClick={() => goToBlock(block + 1)}
+            disabled={block === blocks - 1}
+            aria-label="Bloque siguiente"
+            className="min-h-11 min-w-11 rounded-xl border-2 border-neutral-300 bg-white px-3 text-lg font-semibold disabled:opacity-40"
+          >
+            ›
+          </button>
+        </div>
+      ) : null}
       <div
         ref={scrollRef}
         role="grid"
@@ -97,8 +148,8 @@ export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected
               const first = row.index * cols
               for (let c = 0; c < cols; c++) {
                 const idx = first + c
-                if (idx >= count) break
-                cells.push(available ? available[idx] : startFrom + idx)
+                if (idx >= blockLen) break
+                cells.push(at(blockStart + idx))
               }
               return (
                 <div

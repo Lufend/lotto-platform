@@ -35,6 +35,8 @@ export const STATUS_LABEL: Record<TicketStatus, string> = {
 export const PAGE_SIZE = 50
 /** Filas por llamada de `admin_export_tickets` (p_limit 1–1000; paginación por llave number, sign). */
 export const EXPORT_PAGE_SIZE = 1000
+/** Tramos de la exportación descargados a la vez (cada uno ≈ 25 000 boletos en memoria como máximo). */
+export const EXPORT_CONCURRENCY = 4
 /** Filas por llamada a la acción de importación. */
 export const IMPORT_CHUNK = 500
 

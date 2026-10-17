@@ -1,4 +1,4 @@
-import { bitmapFromBase64, countTaken, encodeBitmap, isTaken } from '../bitmap'
+import { availableInto, bitmapFromBase64, countTaken, encodeBitmap, isTaken } from '../bitmap'
 
 test('bitmap', () => {
   const b = encodeBitmap([1, 8, 9, 60000], 1, 60000)
@@ -12,4 +12,14 @@ test('bitmap', () => {
 })
 test('bitmapFromBase64', () => {
   expect(Array.from(bitmapFromBase64('gQE='))).toEqual([0x81, 0x01])
+})
+test('availableInto reutiliza el buffer', () => {
+  const buf = new Int32Array(10)
+  const a = availableInto(encodeBitmap([1, 3, 10], 1, 10), 10, 1, buf)
+  expect(Array.from(a)).toEqual([2, 4, 5, 6, 7, 8, 9])
+  expect(a.buffer).toBe(buf.buffer)
+  const b = availableInto(encodeBitmap([2], 1, 10), 10, 1, buf)
+  expect(Array.from(b)).toEqual([1, 3, 4, 5, 6, 7, 8, 9, 10])
+  expect(b.buffer).toBe(buf.buffer)
+  expect(() => availableInto(new Uint8Array(2), 11, 1, buf)).toThrow(RangeError)
 })

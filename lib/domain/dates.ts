@@ -17,11 +17,16 @@ function knownLabel(timeZone: string): string | undefined {
   return Object.hasOwn(ZONE_LABELS, timeZone) ? ZONE_LABELS[timeZone] : undefined
 }
 
+/** Zonas ya validadas (acotado: solo nombres IANA válidos entran). */
+const SUPPORTED_ZONES = new Set<string>()
+
 /** true si `Intl.DateTimeFormat` acepta la zona. */
 export function isSupportedTimeZone(timeZone: string): boolean {
   if (typeof timeZone !== 'string' || timeZone === '') return false
+  if (SUPPORTED_ZONES.has(timeZone)) return true
   try {
     new Intl.DateTimeFormat('en-US', { timeZone })
+    SUPPORTED_ZONES.add(timeZone)
     return true
   } catch {
     return false
@@ -49,12 +54,27 @@ export function formatReservedAt(d: Date, timeZone: string): string {
   return label ? `${base} (${label})` : base
 }
 
+/**
+ * Formateador por zona (ya resuelta, por tanto válida y acotada). Crear un `Intl.DateTimeFormat` cuesta
+ * decenas de µs: la exportación CSV formatea dos fechas por boleto (100 000 boletos → 200 000 fechas).
+ */
+const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>()
+
+function partsFormatter(zone: string): Intl.DateTimeFormat {
+  let f = PARTS_FORMATTERS.get(zone)
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
+    })
+    PARTS_FORMATTERS.set(zone, f)
+  }
+  return f
+}
+
 /** Partes de fecha/hora de `d` en la zona `zone` (ya resuelta). */
 function zonedParts(d: Date, zone: string) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
-  }).formatToParts(d)
+  const parts = partsFormatter(zone).formatToParts(d)
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value)
   return { y: get('year'), mo: get('month'), d: get('day'), h: get('hour') % 24, mi: get('minute'), s: get('second') }
 }

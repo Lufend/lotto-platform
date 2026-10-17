@@ -75,7 +75,8 @@ type SessionClient = Awaited<ReturnType<typeof createServerSupabase>>
 
 /**
  * Una página de la exportación (`admin_export_tickets`): boletos después de `after` en orden
- * (number, sign), sin conteo. `after` null = primera página.
+ * (number, sign), sin conteo. `after` null = primera página. `before` (opcional): solo números menores
+ * (cota exclusiva; la ruta recorre tramos en paralelo).
  */
 export async function fetchExportPage(
   supabase: SessionClient,
@@ -83,10 +84,11 @@ export async function fetchExportPage(
   filters: TicketFilters,
   after: { number: number; sign: number } | null,
   limit: number,
+  before?: number,
 ): Promise<TicketItem[]> {
   const { data, error } = await supabase.rpc('admin_export_tickets', {
     p_raffle_id: raffleId,
-    p_filters: rpcFilters(filters),
+    p_filters: before === undefined ? rpcFilters(filters) : { ...rpcFilters(filters), before_number: String(before) },
     p_after_number: after?.number ?? null,
     p_after_sign: after?.sign ?? null,
     p_limit: limit,

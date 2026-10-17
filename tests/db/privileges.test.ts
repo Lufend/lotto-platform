@@ -11,7 +11,7 @@ const ADMIN_FNS = [
   'admin_upsert_raffle', 'admin_update_tenant', 'admin_upsert_seller', 'admin_delete_seller',
   'admin_set_raffle_sellers', 'admin_upsert_payment_account', 'admin_delete_payment_account',
   'admin_upsert_cover', 'admin_delete_cover', 'admin_reorder', 'admin_update_contact', 'admin_set_contact_blocked',
-  'admin_export_tickets', 'admin_remove_member',
+  'admin_export_tickets', 'admin_remove_member', 'admin_raffle_sold_counts',
   'admin_roulette_spin', 'admin_set_winner', 'admin_clear_winner',
 ]
 const SUPER_FNS = [

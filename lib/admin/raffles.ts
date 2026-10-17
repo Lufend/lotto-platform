@@ -36,37 +36,30 @@ export type RaffleEditorData = {
 
 /**
  * Rifas del cliente para la lista del panel (incluye ocultas), sorteo más reciente primero,
- * con boletos vendidos (pagados). `null` si la lectura falla (ya registrado).
+ * con boletos vendidos (pagados) de todas en una sola llamada (`admin_raffle_sold_counts`).
+ * `null` si la lectura de rifas falla (ya registrado); `sold` null si fallan los conteos.
  */
 export async function listTenantRaffles(tenantId: string): Promise<RaffleListRow[] | null> {
   const supabase = await createServerSupabase()
-  const { data, error } = await supabase
-    .from('raffles')
-    .select('id, code, name, draw_date, date_mode, is_active, is_ready_for_sale, total_tickets')
-    .eq('tenant_id', tenantId)
-    .order('draw_date', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-  if (error) {
-    logApiError('admin_raffles_list', error)
+  const [list, counts] = await Promise.all([
+    supabase
+      .from('raffles')
+      .select('id, code, name, draw_date, date_mode, is_active, is_ready_for_sale, total_tickets')
+      .eq('tenant_id', tenantId)
+      .order('draw_date', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false }),
+    supabase.rpc('admin_raffle_sold_counts', { p_tenant_id: tenantId }),
+  ])
+  if (list.error) {
+    logApiError('admin_raffles_list', list.error)
     return null
   }
-  const rows = (data ?? []) as Omit<RaffleListRow, 'sold'>[]
-  const sold = await Promise.all(
-    rows.map(async (r) => {
-      const { count, error: e } = await supabase
-        .from('tickets')
-        .select('number', { count: 'exact', head: true })
-        .eq('tenant_id', tenantId)
-        .eq('raffle_id', r.id)
-        .eq('status', 'paid')
-      if (e) {
-        logApiError('admin_raffles_sold', e)
-        return null
-      }
-      return count ?? 0
-    }),
+  if (counts.error) logApiError('admin_raffles_sold', counts.error)
+  const sold = new Map(
+    ((counts.data ?? []) as { raffle_id: string; sold: number | string }[]).map((c) => [c.raffle_id, Number(c.sold)]),
   )
-  return rows.map((r, i) => ({ ...r, sold: sold[i] }))
+  const rows = (list.data ?? []) as Omit<RaffleListRow, 'sold'>[]
+  return rows.map((r) => ({ ...r, sold: counts.error ? null : (sold.get(r.id) ?? 0) }))
 }
 
 /** Vendedores del cliente (para asignarlos a la rifa). */

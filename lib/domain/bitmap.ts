@@ -31,3 +31,17 @@ export function bitmapFromBase64(b64: string): Uint8Array {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
   return out
 }
+
+/**
+ * Números libres de `[startFrom, startFrom + total)` escritos en `out` (reutilizable: debe tener al menos
+ * `total` posiciones); devuelve la vista con solo los libres. Sin reservar memoria nueva por llamada: en una
+ * rifa de un millón, un `Int32Array` nuevo por refresco serían 4 MB cada vez.
+ */
+export function availableInto(bits: Uint8Array, total: number, startFrom: number, out: Int32Array): Int32Array {
+  if (out.length < total) throw new RangeError('availableInto: buffer pequeño')
+  let k = 0
+  for (let i = 0; i < total; i++) {
+    if ((bits[i >> 3] & (1 << (i & 7))) === 0) out[k++] = startFrom + i
+  }
+  return out.subarray(0, k)
+}
