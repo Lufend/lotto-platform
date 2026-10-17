@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import Link from 'next/link'
 import { superLogin, type SuperFormState } from '@/lib/super/actions/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,7 +27,12 @@ export function SuperLoginForm({ next, notice }: { next: string; notice: string 
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="password">Contraseña</Label>
+        <div className="flex items-baseline justify-between gap-2">
+          <Label htmlFor="password">Contraseña</Label>
+          <Link href="/super/recuperar" className="text-xs font-medium text-neutral-700 underline-offset-4 hover:underline">
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </div>
         <Input id="password" name="password" type="password" autoComplete="current-password" required className="h-10" />
       </div>
       {message ? (

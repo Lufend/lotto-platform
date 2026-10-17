@@ -14,7 +14,7 @@ Preview si usas despliegues de vista previa con su propio proyecto de Supabase).
 | `SUPABASE_URL` | Servidor (`lib/env.ts`, `lib/supabase/*`, `proxy.ts`) | URL del proyecto: `https://<ref>.supabase.co`. |
 | `SUPABASE_ANON_KEY` | Servidor (cliente de sesión y lecturas públicas) | Clave pública (anon / publishable). |
 | `SUPABASE_SERVICE_ROLE_KEY` | Solo servidor (resolución de cliente por dominio, Storage, invitaciones) | **Secreta.** Nunca con prefijo `NEXT_PUBLIC_`. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Navegador (`lib/supabase/browser.ts`: Realtime, sesión del enlace de invitación) | Mismo valor que `SUPABASE_URL`. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Navegador (`lib/supabase/browser.ts`: Realtime) y CSP (`next.config.ts`, al compilar) | Mismo valor que `SUPABASE_URL`. Debe existir **al compilar**: la CSP permite ese origen (https + wss); sin ella cae a `*.supabase.co`. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Navegador | Mismo valor que `SUPABASE_ANON_KEY`. |
 | `PLATFORM_DOMAIN` | `proxy.ts` | Dominio propio de la plataforma (p. ej. `plataforma.mx`); los demás hosts se resuelven como dominios de clientes. |
 | `ALLOW_DEV_TENANT_HOSTS` | `lib/tenant.ts` | **No la definas en producción.** Solo para pruebas E2E contra `next start` (habilita `<slug>.localhost` y `?tenant=`). |
@@ -31,6 +31,14 @@ outsider y super; los crea `npm run e2e:users`) y
 
 Referencia de nombres: `.env.example`. Para revisar que no falte ninguna:
 `grep -rn "process.env" app lib components proxy.ts`.
+
+**Cabeceras de seguridad** (`lib/security-headers.ts`, aplicadas en `next.config.ts` a todas las rutas): CSP,
+`X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` y
+`X-Content-Type-Options: nosniff`. La CSP no usa nonce (Cache Components / prerender parcial no lo admiten),
+así que `script-src` lleva `'unsafe-inline'`; los orígenes permitidos son la app, Supabase (https/wss),
+Vercel Analytics (`va.vercel-scripts.com`, por si se activa) y el script exacto que importa el worker de
+compresión de comprobantes (jsDelivr, `browser-image-compression@2.0.2`; si se actualiza ese paquete, cambia
+la URL en `lib/security-headers.ts`). Cualquier script, iframe o servicio externo nuevo debe agregarse ahí.
 
 ## 2. Supabase
 
@@ -87,19 +95,52 @@ con `schedule: - cron: '30 9 * * *'` que ejecute el comando con `--apply` y los 
 `SUPABASE_SERVICE_ROLE_KEY` del repositorio. No se usa `pg_cron` porque desde SQL no se puede borrar el
 archivo. Antes de programarlo en un entorno, corre el dry run y revisa la lista.
 
-### 2.4 Auth (invitaciones del panel)
+### 2.4 Auth (invitaciones y recuperación de contraseña)
 
 1. **SMTP propio obligatorio** (*Authentication → Emails → SMTP Settings*). El remitente integrado de
    Supabase solo entrega a los correos del equipo del proyecto y tiene un límite muy bajo por hora: con
-   él las invitaciones a administradores y vendedores **no llegan**. Usa un proveedor (Resend, SES,
+   él las invitaciones y los enlaces de recuperación **no llegan**. Usa un proveedor (Resend, SES,
    Postmark, SendGrid…) con un dominio verificado (SPF/DKIM).
 2. **Site URL**: el dominio principal de la plataforma o del primer cliente (`https://…`).
-3. **Redirect URLs**: agrega el destino de aceptación de **cada** dominio de cliente:
-   `https://<cada-dominio>/admin/aceptar` (o un comodín como `https://*.midominio.mx/admin/aceptar`).
-   Si falta, el enlace del correo vuelve a la Site URL y la invitación no se puede completar.
-4. Plantilla de invitación: la predeterminada sirve (el panel acepta `token_hash`, `code` y
-   `#access_token`). Al abrir el enlace, el panel da 15 min para definir la contraseña.
+3. **Redirect URLs**: agrega los destinos de aceptación de **cada** dominio de cliente y de la plataforma:
+   `https://<cada-dominio>/admin/aceptar` (o un comodín como `https://*.midominio.mx/admin/aceptar`) y
+   `https://<PLATFORM_DOMAIN>/super/aceptar` (recuperación del superadmin).
+   Si falta, `{{ .RedirectTo }}` vale la Site URL y el enlace no se puede completar.
+4. **Plantillas de correo — [USUARIO]** (*Authentication → Emails → Templates*). Las predeterminadas mandan
+   `{{ .ConfirmationURL }}`, que usa el flujo implícito (`#access_token`); **la app ya no lo acepta**: los
+   enlaces deben llevar `token_hash` y `type`, que el servidor verifica con `verifyOtp` en
+   `/admin/aceptar/confirmar` (o `/super/aceptar/confirmar`). `{{ .RedirectTo }}` es el `redirectTo` que
+   manda la app (`https://<dominio>/admin/aceptar` o `https://<PLATFORM_DOMAIN>/super/aceptar`, sin query),
+   así que el mismo texto sirve para todos los clientes. Hasta cambiarlas, las invitaciones y
+   recuperaciones reales de ese proyecto no funcionan (el enlace muestra "El enlace no es válido").
+
+   **Invite user** — asunto: `Te invitaron al panel`; cuerpo:
+
+   ```html
+   <h2>Te invitaron al panel</h2>
+   <p>Abre este enlace para definir tu contraseña y entrar:</p>
+   <p><a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite">Aceptar la invitación</a></p>
+   <p>Si no esperabas esta invitación, ignora este correo.</p>
+   ```
+
+   **Reset password** — asunto: `Recupera tu contraseña`; cuerpo:
+
+   ```html
+   <h2>Recupera tu contraseña</h2>
+   <p>Abre este enlace para definir una nueva contraseña:</p>
+   <p><a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery">Definir nueva contraseña</a></p>
+   <p>Si no lo pediste, ignora este correo; tu contraseña no cambia.</p>
+   ```
+
+   Al abrir el enlace, la app da 15 min (cookie `invite_verified`) para definir la contraseña.
 5. Recomendado: *Email OTP Expiration* de 24 h para invitaciones.
+6. Recuperación: `/admin/recuperar` (enlace "¿Olvidaste tu contraseña?" del login) y `/super/recuperar`
+   responden siempre el mismo aviso. Solo envían si el correo es de un miembro (administrador/vendedor) de
+   ese cliente o, en la plataforma, de un superadmin. Límite propio con `hit_rate_limit`: 10 solicitudes
+   por IP cada 15 min y 3 por correo cada hora (llaves `recover:ip:` / `recover:email:` con HMAC; sin
+   correos ni IP en claro), además del límite de correos de Supabase Auth.
+7. Invitaciones: el resultado de "Invitar" es el mismo para un correo nuevo, una cuenta existente o pendiente
+   (no revela si el correo ya tiene cuenta en la plataforma). Una cuenta existente recibe el acceso sin correo.
 
 ### 2.5 Seed
 
@@ -130,8 +171,9 @@ select id, null, 'superadmin' from auth.users where lower(email) = lower('<corre
    - crea el cliente y su dominio principal (sin verificar) con `super_create_tenant`;
    - agrega el dominio al proyecto de Vercel (`POST /v10/projects/{VERCEL_PROJECT_ID}/domains`). Sin
      `VERCEL_API_TOKEN` este paso se omite y se indica en el resultado;
-   - invita al administrador (correo con enlace a `https://<dominio>/admin/aceptar`). Si el correo ya
-     tiene una cuenta activa, solo recibe el acceso, sin correo.
+   - invita al administrador (correo con enlace a `https://<dominio>/admin/aceptar?token_hash=…&type=invite`,
+     plantilla del paso 2.4.4). Si el correo ya tiene una cuenta activa, solo recibe el acceso, sin correo;
+     el mensaje del resultado es el mismo en ambos casos.
 2. La pantalla de resultado lista los **pasos pendientes**:
    - **DNS**: el registro para apuntar el dominio (CNAME a `cname.vercel-dns.com` para un subdominio, A
      `76.76.21.21` para el dominio raíz) y, si Vercel lo pide, el registro TXT de verificación. Espera
@@ -169,7 +211,13 @@ Sin acceso a `/super` (p. ej. antes de crear el superadmin), el alta manual sigu
 - [ ] `https://<PLATFORM_DOMAIN>/` muestra la landing y `/super` pide iniciar sesión; `/admin` ahí da 404.
 - [ ] Iniciar sesión como administrador y ver *Inicio* solo con rifas de ese cliente.
 - [ ] **Invitar a un correo real** (bandeja externa al equipo de Supabase) desde *Configuración → Usuarios*:
-      el correo llega, el enlace abre `https://<dominio>/admin/aceptar`, se define la contraseña y se entra.
+      el correo llega, el enlace abre `https://<dominio>/admin/aceptar?token_hash=…&type=invite`, se define la
+      contraseña y se entra (requiere las plantillas del paso 2.4.4).
+- [ ] **Recuperar contraseña** con una cuenta de prueba real desde `/admin/recuperar`: llega el correo, el enlace
+      (`…&type=recovery`) abre `/admin/aceptar`, se define la nueva contraseña y se entra. Igual en `/super/recuperar`.
+- [ ] Cabeceras: `curl -sI https://<dominio>/` muestra `Content-Security-Policy`, `X-Frame-Options: DENY`,
+      `Referrer-Policy: strict-origin-when-cross-origin` y `Permissions-Policy`; en el navegador, la consola no
+      muestra violaciones de CSP en el sitio público (lista en vivo, imágenes), el panel y `/super`.
 - [ ] **Apartar → subir comprobante → aprobar**: en el sitio público apartar un número con un teléfono
       de prueba, subir una imagen en la ventana de pago, verlo en *Comprobantes → Pendientes*, aprobarlo y
       comprobar en el verificador que el boleto aparece **PAGADO**. Después liberar el boleto de prueba

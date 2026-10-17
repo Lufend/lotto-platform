@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { decideInvite, decideResend, inviteOutcomeResult, type ExistingUser, type InsertResult, type SendResult } from './invite-flow'
+import { decideInvite, decideResend, inviteOutcomeResult, resendOutcomeResult, type ExistingUser, type InsertResult, type SendResult } from './invite-flow'
 
 function deps(opts: { existing?: ExistingUser | null; send?: SendResult; insert?: InsertResult } = {}) {
   return {
@@ -47,7 +47,7 @@ describe('decideInvite', () => {
   test('cuenta pendiente que ya es miembro: solo reenvía', async () => {
     const d = deps({ existing: { id: 'u1', active: false, superadmin: false }, send: { ok: true, userId: 'u1' }, insert: 'duplicate' })
     expect((await decideInvite('a@b.mx', d)).outcome).toBe('resent')
-    expect(inviteOutcomeResult('resent', 'a@b.mx')).toEqual({ ok: true, message: 'Invitación reenviada a a@b.mx.' })
+    expect(inviteOutcomeResult('resent', 'a@b.mx')).toEqual(inviteOutcomeResult('invited', 'a@b.mx'))
   })
 
   test('cuenta pendiente y falla el envío: sin membresía y sin borrar la cuenta existente', async () => {
@@ -61,7 +61,7 @@ describe('decideInvite', () => {
     const d = deps({ existing: { id: 'u2', active: true, superadmin: false } })
     expect(await decideInvite('a@b.mx', d)).toEqual({ outcome: 'added_existing', userId: 'u2' })
     expect(d.send).not.toHaveBeenCalled()
-    expect(inviteOutcomeResult('added_existing', 'a@b.mx')).toEqual({ ok: true, message: 'El usuario ya tenía cuenta; se le dio acceso.' })
+    expect(inviteOutcomeResult('added_existing', 'a@b.mx')).toEqual(inviteOutcomeResult('invited', 'a@b.mx'))
   })
 
   test('cuenta activa que ya es miembro', async () => {
@@ -76,8 +76,17 @@ describe('decideInvite', () => {
       expect(d.send).not.toHaveBeenCalled()
       expect(d.insertMember).not.toHaveBeenCalled()
     }
-    expect(inviteOutcomeResult('refused_superadmin', 'a@b.mx')).toEqual({ ok: false, error: 'Ese correo no se puede agregar.' })
+    // Sin revelar que el correo es superadmin: mismo éxito que una invitación.
+    expect(inviteOutcomeResult('refused_superadmin', 'a@b.mx')).toEqual(inviteOutcomeResult('invited', 'a@b.mx'))
   })
+})
+
+test('mensaje neutro: correo nuevo, cuenta existente, pendiente y superadmin dicen lo mismo', () => {
+  const done = { ok: true, message: 'Listo: a@b.mx tiene acceso. Si aún no tiene contraseña, recibirá un correo para definirla.' }
+  for (const o of ['invited', 'resent', 'added_existing', 'refused_superadmin'] as const) {
+    expect(inviteOutcomeResult(o, 'a@b.mx')).toEqual(done)
+  }
+  expect(inviteOutcomeResult('error', 'a@b.mx').ok).toBe(false)
 })
 
 describe('decideResend', () => {
@@ -90,5 +99,7 @@ describe('decideResend', () => {
     expect(send).toHaveBeenCalledOnce()
     const failing = vi.fn(async (): Promise<SendResult> => ({ ok: false, reason: 'send_failed' }))
     expect((await decideResend(user, failing)).outcome).toBe('send_failed')
+    expect(resendOutcomeResult('resent', 'a@b.mx')).toEqual({ ok: true, message: 'Invitación reenviada a a@b.mx.' })
+    expect(resendOutcomeResult('send_failed', 'a@b.mx')).toEqual({ ok: false, error: 'No se pudo enviar la invitación; intenta más tarde.' })
   })
 })

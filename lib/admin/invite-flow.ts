@@ -1,4 +1,4 @@
-import { INVITE_EXISTING_USER, INVITE_SEND_FAILED, type ListActionResult } from '@/lib/admin/config-lists'
+import { INVITE_SEND_FAILED, inviteDoneMessage, type ListActionResult } from '@/lib/admin/config-lists'
 import { MESSAGES } from '@/lib/domain/messages'
 
 /**
@@ -8,6 +8,8 @@ import { MESSAGES } from '@/lib/domain/messages'
  * - Cuenta pendiente (invitada sin confirmar) → se reenvía la invitación (GoTrue reenvía a no confirmados)
  *   y se agrega la membresía si faltaba; si el envío falla, no se crea membresía.
  * - Correo nuevo → invitación + membresía; si la membresía falla se borra el usuario recién creado.
+ * El texto de éxito es el mismo en todos los casos (`inviteOutcomeResult`): no revela si el correo ya tenía
+ * cuenta en la plataforma (ni si es superadmin).
  */
 
 export type ExistingUser = { id: string; active: boolean; superadmin: boolean }
@@ -32,7 +34,6 @@ export type InviteOutcome =
   | 'error'
 
 export const ALREADY_MEMBER = 'Ese correo ya tiene acceso a este panel.'
-export const SUPERADMIN_REFUSED = 'Ese correo no se puede agregar.'
 export const ALREADY_ACTIVE = 'Este usuario ya activó su cuenta; no hace falta reenviar.'
 
 export async function decideInvite(email: string, deps: InviteDeps): Promise<{ outcome: InviteOutcome; userId?: string }> {
@@ -69,23 +70,42 @@ export async function decideResend(
   return sent.ok ? { outcome: 'resent' } : { outcome: sent.reason }
 }
 
-/** Texto para el usuario de cada resultado. */
-export function inviteOutcomeResult(outcome: InviteOutcome | 'already_active', email: string): ListActionResult {
+/**
+ * Texto de "Invitar" (panel y plataforma). Éxito neutro igual para correo nuevo, cuenta existente, cuenta
+ * pendiente y superadmin (al que no se le crea nada); "ya tiene acceso a este panel" solo habla de este cliente.
+ */
+export function inviteOutcomeResult(outcome: InviteOutcome, email: string): ListActionResult {
   switch (outcome) {
     case 'invited':
-      return { ok: true, message: `Invitación enviada a ${email}.` }
     case 'resent':
-      return { ok: true, message: `Invitación reenviada a ${email}.` }
     case 'added_existing':
-      return { ok: true, message: INVITE_EXISTING_USER }
+    case 'refused_superadmin':
+      return { ok: true, message: inviteDoneMessage(email) }
     case 'already_member':
       return { ok: false, error: ALREADY_MEMBER }
-    case 'refused_superadmin':
-      return { ok: false, error: SUPERADMIN_REFUSED }
-    case 'already_active':
-      return { ok: false, error: ALREADY_ACTIVE }
     case 'invalid_email':
       return { ok: false, error: 'Revisa los campos marcados.', fieldErrors: { email: 'Correo no válido.' } }
+    case 'send_failed':
+      return { ok: false, error: INVITE_SEND_FAILED }
+    default:
+      return { ok: false, error: MESSAGES.internal }
+  }
+}
+
+/** Texto de "Reenviar invitación" a un miembro ya listado en este cliente (su estado ya se ve en la lista). */
+export function resendOutcomeResult(
+  outcome: Awaited<ReturnType<typeof decideResend>>['outcome'],
+  email: string,
+): ListActionResult {
+  switch (outcome) {
+    case 'resent':
+      return { ok: true, message: `Invitación reenviada a ${email}.` }
+    case 'already_active':
+      return { ok: false, error: ALREADY_ACTIVE }
+    case 'refused_superadmin':
+      return { ok: false, error: 'Ese correo no se puede reenviar.' }
+    case 'invalid_email':
+      return { ok: false, error: 'Correo no válido.' }
     case 'send_failed':
       return { ok: false, error: INVITE_SEND_FAILED }
     default:

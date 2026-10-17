@@ -1,17 +1,20 @@
 'use server'
 
-import { cookies } from 'next/headers'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { getTenant } from '@/lib/tenant'
+import { after } from 'next/server'
+import { getTenant, requestHost } from '@/lib/tenant'
+import { clientIpFromHeaders } from '@/lib/request'
+import { inviteRedirectUrl } from '@/lib/admin/config-lists'
+import { recoveryEmailSchema } from '@/lib/admin/recovery'
+import { sendRecovery } from '@/lib/admin/recovery-send'
+import { saveNewPassword } from '@/lib/admin/accept-server'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { fetchMembership } from '@/lib/admin/session'
 import { ADMIN_HOME, ADMIN_LOGIN, safeNext } from '@/lib/admin/paths'
 import { logApiError } from '@/lib/api/errors'
-import { INVITE_COOKIE, inviteCookieOptions, isFreshLinkAuth } from '@/lib/admin/accept'
 
 export type FormState = { error?: string; email?: string }
-
-const MIN_PASSWORD = 10
 
 /** Inicio de sesión del panel. Nunca muestra el texto de error de Supabase. */
 export async function login(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -48,50 +51,38 @@ export async function logout(): Promise<void> {
   redirect(ADMIN_LOGIN)
 }
 
-const EXPIRED_LINK = 'El enlace caducó o ya se usó. Pide una nueva invitación.'
-
 /**
- * Flujo implícito (`#access_token`): el navegador ya canjeó el enlace y guardó la sesión. Si el JWT
- * prueba un enlace de correo verificado hace ≤ 15 min (`amr`), deja la cookie `invite_verified`.
- */
-export async function markLinkVerified(): Promise<boolean> {
-  const supabase = await createServerSupabase()
-  const { data, error } = await supabase.auth.getClaims()
-  const claims = data?.claims as { sub?: string; amr?: unknown } | undefined
-  if (error || !claims?.sub || !isFreshLinkAuth(claims.amr, Math.floor(Date.now() / 1000))) return false
-  ;(await cookies()).set(INVITE_COOKIE, claims.sub, inviteCookieOptions(process.env.NODE_ENV === 'production'))
-  return true
-}
-
-/**
- * Define la contraseña tras aceptar la invitación. Exige la sesión creada por el enlace, la cookie
- * `invite_verified` de ese mismo usuario (enlace verificado hace ≤ 15 min) y membresía en este cliente
- * (o superadmin). La cookie se borra al guardar.
+ * Define la contraseña tras abrir el enlace de invitación o de recuperación (`saveNewPassword`): exige la
+ * cookie `invite_verified` del mismo usuario y membresía en este cliente (o superadmin).
  */
 export async function setPassword(_prev: FormState, formData: FormData): Promise<FormState> {
-  const password = String(formData.get('password') ?? '')
-  const confirm = String(formData.get('confirm') ?? '')
-  if (password.length < MIN_PASSWORD) return { error: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres` }
-  if (password.length > 72) return { error: 'La contraseña debe tener como máximo 72 caracteres' }
-  if (password !== confirm) return { error: 'Las contraseñas no coinciden' }
-
-  const supabase = await createServerSupabase()
-  const { data: userData, error: userError } = await supabase.auth.getUser()
-  if (userError || !userData.user) return { error: EXPIRED_LINK }
-  const jar = await cookies()
-  if (jar.get(INVITE_COOKIE)?.value !== userData.user.id) return { error: EXPIRED_LINK }
-  const tenant = await getTenant()
-  if (!(await fetchMembership(supabase, userData.user.id, tenant.id))) {
-    return { error: 'Tu cuenta no tiene acceso a este panel.' }
-  }
-
-  const { error } = await supabase.auth.updateUser({ password })
-  if (error) {
-    if (error.code === 'same_password') return { error: 'Usa una contraseña distinta a la anterior' }
-    if (error.code === 'weak_password') return { error: 'La contraseña es muy débil; usa una más larga o variada' }
-    logApiError('admin/set-password', error)
-    return { error: 'No se pudo guardar la contraseña. Inténtalo de nuevo.' }
-  }
-  jar.delete({ name: INVITE_COOKIE, path: '/admin' })
+  const res = await saveNewPassword(
+    formData,
+    '/admin',
+    async (supabase, userId) => {
+      const tenant = await getTenant()
+      return (await fetchMembership(supabase, userId, tenant.id)) ? null : 'Tu cuenta no tiene acceso a este panel.'
+    },
+    'admin/set-password',
+  )
+  if (res) return res
   redirect(ADMIN_HOME)
+}
+
+export type RecoverState = { sent?: boolean; error?: string; email?: string }
+
+/**
+ * "¿Olvidaste tu contraseña?" del panel: con un correo con formato válido responde siempre `RECOVERY_SENT`
+ * (exista o no la cuenta, tenga o no acceso, con o sin límite alcanzado). `sendRecovery` decide si se envía.
+ */
+export async function requestRecovery(_prev: RecoverState, formData: FormData): Promise<RecoverState> {
+  const raw = String(formData.get('email') ?? '')
+  const parsed = recoveryEmailSchema.safeParse(raw)
+  if (!parsed.success) return { error: 'Escribe un correo válido.', email: raw.trim() }
+  const [tenant, h] = await Promise.all([getTenant(), headers()])
+  const redirectTo = inviteRedirectUrl(requestHost(h.get('host') ?? '', h.get('x-forwarded-host')))
+  // Después de responder: el tiempo de respuesta no delata si la cuenta existe o tiene acceso.
+  const ip = clientIpFromHeaders(h)
+  after(() => sendRecovery(parsed.data, ip, redirectTo, { kind: 'tenant', tenantId: tenant.id }))
+  return { sent: true }
 }

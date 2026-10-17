@@ -3,6 +3,8 @@ import { safeNextWithin } from '@/lib/admin/paths'
 
 export const SUPER_HOME = '/super'
 export const SUPER_LOGIN = '/super/login'
+export const SUPER_ACCEPT = '/super/aceptar'
+export const SUPER_RECOVER = '/super/recuperar'
 export const SUPER_CLIENTS = '/super/clientes'
 export const SUPER_NEW_CLIENT = '/super/clientes/nuevo'
 
@@ -21,9 +23,9 @@ export function isSuperPath(pathname: string): boolean {
   return pathname === SUPER_HOME || pathname.startsWith(SUPER_HOME + '/')
 }
 
-/** Rutas de `/super` accesibles sin sesión: el login. */
+/** Rutas de `/super` accesibles sin sesión: login, aceptar enlace y recuperar contraseña (con subrutas). */
 export function isOpenSuperPath(pathname: string): boolean {
-  return pathname === SUPER_LOGIN || pathname.startsWith(SUPER_LOGIN + '/')
+  return [SUPER_LOGIN, SUPER_ACCEPT, SUPER_RECOVER].some((p) => pathname === p || pathname.startsWith(p + '/'))
 }
 
 /** Rutas que solo existen en el dominio de plataforma (en un cliente → 404). */

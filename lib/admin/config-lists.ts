@@ -169,7 +169,14 @@ export const inviteSchema = z
 export type InviteInput = z.input<typeof inviteSchema>
 
 export const INVITE_SEND_FAILED = 'No se pudo enviar la invitación; intenta más tarde.'
-export const INVITE_EXISTING_USER = 'El usuario ya tenía cuenta; se le dio acceso.'
+
+/**
+ * Resultado de "Invitar" igual para correo nuevo, cuenta existente, cuenta pendiente o superadmin: no revela
+ * si el correo ya tiene cuenta en la plataforma.
+ */
+export function inviteDoneMessage(email: string): string {
+  return `Listo: ${email} tiene acceso. Si aún no tiene contraseña, recibirá un correo para definirla.`
+}
 
 export type MemberStatus = 'invited' | 'active'
 export const MEMBER_STATUS_LABEL: Record<MemberStatus, string> = { invited: 'Invitación enviada', active: 'Activo' }
@@ -182,13 +189,14 @@ export function memberStatus(user: { email_confirmed_at?: string | null; last_si
 const HOST_RE = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$/
 
 /**
- * URL de aceptación de la invitación en el host de la request: `http` para `localhost` / `*.localhost`
- * (desarrollo), `https` para el resto. Host con caracteres raros → null.
+ * URL de aceptación (invitación o recuperación) en el host de la request: `http` para `localhost` /
+ * `*.localhost` (desarrollo), `https` para el resto. Host con caracteres raros → null. `path`: `/admin/aceptar`
+ * en los clientes, `/super/aceptar` en la plataforma.
  */
-export function inviteRedirectUrl(host: string): string | null {
+export function inviteRedirectUrl(host: string, path: '/admin/aceptar' | '/super/aceptar' = '/admin/aceptar'): string | null {
   const h = host.trim().toLowerCase()
   if (!HOST_RE.test(h)) return null
   const name = h.replace(/:[0-9]+$/, '')
   const local = name === 'localhost' || name.endsWith('.localhost')
-  return `${local ? 'http' : 'https'}://${h}/admin/aceptar`
+  return `${local ? 'http' : 'https'}://${h}${path}`
 }

@@ -7,7 +7,12 @@ export function tenantIdFrom(req: Request): string | null {
 
 /** IP del cliente: primer valor de `x-forwarded-for`, si no `x-real-ip`, si no null. */
 export function clientIp(req: Request): string | null {
-  const fwd = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+  return clientIpFromHeaders(req.headers)
+}
+
+/** `clientIp` a partir de los headers (Server Actions: `await headers()`). */
+export function clientIpFromHeaders(h: Pick<Headers, 'get'>): string | null {
+  const fwd = h.get('x-forwarded-for')?.split(',')[0]?.trim()
   if (fwd) return fwd
-  return req.headers.get('x-real-ip')?.trim() || null
+  return h.get('x-real-ip')?.trim() || null
 }

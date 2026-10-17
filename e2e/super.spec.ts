@@ -104,7 +104,10 @@ test('superadmin: métricas → nuevo cliente → resultado con pasos → lista 
     await expect(page.getByRole('status')).toContainText(DOMAIN)
     await expect(page.getByText(/Vercel no está configurado en este entorno/)).toBeVisible()
     await expect(page.getByTestId('accept-url')).toHaveText(`http://${DOMAIN}:3000/admin/aceptar`)
-    await expect(page.getByTestId('invite-result')).toHaveText('El usuario ya tenía cuenta; se le dio acceso.')
+    // Mensaje neutro: igual que para un correo nuevo.
+    await expect(page.getByTestId('invite-result')).toHaveText(
+      `Listo: ${credentials('outsider').email} tiene acceso. Si aún no tiene contraseña, recibirá un correo para definirla.`,
+    )
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS_DIR, 'task-5-resultado-1280.png'), fullPage: true })
 
     // Guardado: dominio normalizado y primario, color, membresía admin del outsider.

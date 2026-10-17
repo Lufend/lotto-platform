@@ -1,13 +1,15 @@
 'use client'
 
 import { useActionState } from 'react'
-import { setPassword, type FormState } from '@/lib/admin/auth-actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-export function SetPasswordForm({ email }: { email: string }) {
-  const [state, action, pending] = useActionState<FormState, FormData>(setPassword, {})
+type State = { error?: string }
+
+/** "Define tu contraseña" (panel y plataforma): `save` es la Server Action de cada área. */
+export function SetPasswordForm({ email, save }: { email: string; save: (prev: State, formData: FormData) => Promise<State> }) {
+  const [state, action, pending] = useActionState<State, FormData>(save, {})
   return (
     <form action={action} className="space-y-4">
       {/* Para que el gestor de contraseñas asocie la nueva contraseña al correo. */}

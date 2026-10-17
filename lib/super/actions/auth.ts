@@ -1,10 +1,18 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { after } from 'next/server'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { checkSuperadmin } from '@/lib/super/session'
-import { SUPER_HOME, SUPER_LOGIN, safeSuperNext } from '@/lib/super/paths'
+import { SUPER_ACCEPT, SUPER_HOME, SUPER_LOGIN, safeSuperNext } from '@/lib/super/paths'
 import { logApiError } from '@/lib/api/errors'
+import { requestHost } from '@/lib/tenant'
+import { clientIpFromHeaders } from '@/lib/request'
+import { inviteRedirectUrl } from '@/lib/admin/config-lists'
+import { recoveryEmailSchema } from '@/lib/admin/recovery'
+import { sendRecovery } from '@/lib/admin/recovery-send'
+import { saveNewPassword, type PasswordState } from '@/lib/admin/accept-server'
 
 export type SuperFormState = { error?: string; email?: string }
 
@@ -49,4 +57,34 @@ export async function superLogout(): Promise<void> {
   const supabase = await createServerSupabase()
   await supabase.auth.signOut({ scope: 'local' })
   redirect(SUPER_LOGIN)
+}
+
+/**
+ * Define la contraseña del superadmin tras abrir el enlace de recuperación (`/super/aceptar`): cookie
+ * `invite_verified` del mismo usuario en `/super` y membresía superadmin.
+ */
+export async function superSetPassword(_prev: PasswordState, formData: FormData): Promise<PasswordState> {
+  const res = await saveNewPassword(
+    formData,
+    '/super',
+    async (supabase) => ((await checkSuperadmin(supabase)) ? null : 'Tu cuenta no tiene acceso a la plataforma.'),
+    'super/set-password',
+  )
+  if (res) return res
+  redirect(SUPER_HOME)
+}
+
+export type SuperRecoverState = { sent?: boolean; error?: string; email?: string }
+
+/** "¿Olvidaste tu contraseña?" de la plataforma: respuesta siempre neutra; solo se envía a superadmins. */
+export async function superRequestRecovery(_prev: SuperRecoverState, formData: FormData): Promise<SuperRecoverState> {
+  const raw = String(formData.get('email') ?? '')
+  const parsed = recoveryEmailSchema.safeParse(raw)
+  if (!parsed.success) return { error: 'Escribe un correo válido.', email: raw.trim() }
+  const h = await headers()
+  const redirectTo = inviteRedirectUrl(requestHost(h.get('host') ?? '', h.get('x-forwarded-host')), SUPER_ACCEPT)
+  const ip = clientIpFromHeaders(h)
+  // Después de responder: el tiempo de respuesta no delata si la cuenta existe.
+  after(() => sendRecovery(parsed.data, ip, redirectTo, { kind: 'platform' }))
+  return { sent: true }
 }

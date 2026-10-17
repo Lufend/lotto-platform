@@ -1,12 +1,13 @@
 'use client'
 
 import { useActionState } from 'react'
+import Link from 'next/link'
 import { login, type FormState } from '@/lib/admin/auth-actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-export function LoginForm({ next, notice }: { next: string; notice: string | null }) {
+export function LoginForm({ next, notice, recoverHref = '/admin/recuperar' }: { next: string; notice: string | null; recoverHref?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(login, {})
   const message = state.error ?? (state.email === undefined ? notice : null)
   return (
@@ -26,7 +27,12 @@ export function LoginForm({ next, notice }: { next: string; notice: string | nul
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="password">Contraseña</Label>
+        <div className="flex items-baseline justify-between gap-2">
+          <Label htmlFor="password">Contraseña</Label>
+          <Link href={recoverHref} className="text-xs font-medium text-brand underline-offset-4 hover:underline">
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </div>
         <Input id="password" name="password" type="password" autoComplete="current-password" required className="h-10" />
       </div>
       {message ? (

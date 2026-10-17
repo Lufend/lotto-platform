@@ -208,7 +208,8 @@ test('usuarios: invitar vendedor → "Invitación enviada" → quitar acceso; cu
   await page.getByLabel('Correo').fill(existing)
   await page.getByLabel('Rol').selectOption({ label: 'Administrador' })
   await page.getByRole('button', { name: 'Invitar' }).click()
-  await toast(page, 'El usuario ya tenía cuenta; se le dio acceso.')
+  // Mensaje neutro (no revela que la cuenta ya existía).
+  await toast(page, `Listo: ${existing} tiene acceso. Si aún no tiene contraseña, recibirá un correo para definirla.`)
   const exRow = page.getByRole('row').filter({ hasText: existing })
   await expect(exRow).toContainText('Administrador')
   await expect(exRow).toContainText('Activo')
@@ -229,7 +230,7 @@ test('usuarios: invitar vendedor → "Invitación enviada" → quitar acceso; cu
   await page.getByLabel('Vendedor', { exact: true }).selectOption({ label: 'Vendedor 2' })
   await page.getByRole('button', { name: 'Invitar' }).click()
 
-  const sent = page.getByText(`Invitación enviada a ${email}.`).first()
+  const sent = page.getByText(`Listo: ${email} tiene acceso. Si aún no tiene contraseña, recibirá un correo para definirla.`).first()
   const limited = page.getByRole('alert').filter({ hasText: 'No se pudo enviar la invitación; intenta más tarde.' })
   const rejected = page.getByText('Correo no válido.')
   await expect(sent.or(limited).or(rejected)).toBeVisible({ timeout: 30_000 })

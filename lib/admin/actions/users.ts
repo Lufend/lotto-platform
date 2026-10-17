@@ -11,7 +11,7 @@ import { MESSAGES, logApiError, rpcFieldError } from '@/lib/api/errors'
 import { issuesByKey } from '@/lib/admin/schemas'
 import { requestHost } from '@/lib/tenant'
 import { inviteRedirectUrl, inviteSchema, type ListActionResult } from '@/lib/admin/config-lists'
-import { decideInvite, decideResend, inviteOutcomeResult, type SendResult } from '@/lib/admin/invite-flow'
+import { decideInvite, decideResend, inviteOutcomeResult, resendOutcomeResult, type SendResult } from '@/lib/admin/invite-flow'
 import { accountInfo, lookupAccount, sendInviteTo } from '@/lib/admin/invite-accounts'
 
 /*
@@ -121,9 +121,8 @@ export async function resendInvite(memberId: unknown): Promise<ListActionResult>
     if (!user?.email) return { ok: false, error: MESSAGES.internal }
     const { outcome } = await decideResend(user, (e) => sendInvite(db, e))
     if (outcome === 'resent') await audit(db, member.tenantId, member.userId, 'resend_invite', target.id, target.role)
-    const res = inviteOutcomeResult(outcome, user.email)
-    // El error de correo no tiene campo en la fila: se muestra como texto general.
-    if (!res.ok) return { ok: false, error: res.fieldErrors?.email ?? res.error }
+    const res = resendOutcomeResult(outcome, user.email)
+    if (!res.ok) return res
     refresh()
     return res
   } catch (err) {

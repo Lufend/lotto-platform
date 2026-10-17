@@ -189,9 +189,9 @@ test.describe('invitación', () => {
     await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
   })
 
-  test('enlace con flujo implícito (#access_token) → define contraseña', async ({ page }) => {
-    const { email, tokenHash } = await invite()
-    // Simula la redirección de Supabase: canjea el token fuera del navegador y entrega la sesión en el fragmento.
+  test('flujo implícito (#access_token) eliminado: el fragmento se ignora y no hay formulario', async ({ page }) => {
+    const { tokenHash } = await invite()
+    // Sesión válida en el fragmento (canjeada fuera del navegador): ya no se acepta.
     const anon = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, {
       auth: { persistSession: false, autoRefreshToken: false },
     })
@@ -199,6 +199,7 @@ test.describe('invitación', () => {
     if (error || !data.session) throw new Error(`verifyOtp: ${error?.code}`)
     const { access_token, refresh_token } = data.session
     await page.goto(`/admin/aceptar#access_token=${access_token}&refresh_token=${refresh_token}&type=invite`)
-    await definePassword(page, email)
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('El enlace no es válido o ya caducó')
+    await expect(page.getByLabel('Nueva contraseña')).toHaveCount(0)
   })
 })

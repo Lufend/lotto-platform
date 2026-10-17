@@ -3,6 +3,7 @@
 export const ADMIN_HOME = '/admin'
 export const ADMIN_LOGIN = '/admin/login'
 export const ADMIN_ACCEPT = '/admin/aceptar'
+export const ADMIN_RECOVER = '/admin/recuperar'
 export const ADMIN_DENIED = '/admin/denegado'
 
 /** Header de request (puesto por el proxy, nunca del navegador) con la ruta+query del panel solicitada. */
@@ -13,9 +14,9 @@ export function isAdminPath(pathname: string): boolean {
   return pathname === ADMIN_HOME || pathname.startsWith(ADMIN_HOME + '/')
 }
 
-/** Rutas del panel accesibles sin sesión: login y aceptar invitación (con sus subrutas). */
+/** Rutas del panel accesibles sin sesión: login, aceptar enlace y recuperar contraseña (con sus subrutas). */
 export function isOpenAdminPath(pathname: string): boolean {
-  return [ADMIN_LOGIN, ADMIN_ACCEPT].some((p) => pathname === p || pathname.startsWith(p + '/'))
+  return [ADMIN_LOGIN, ADMIN_ACCEPT, ADMIN_RECOVER].some((p) => pathname === p || pathname.startsWith(p + '/'))
 }
 
 /**

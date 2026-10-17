@@ -49,6 +49,8 @@ test('isAdminPath / isOpenAdminPath', () => {
   expect(isOpenAdminPath('/admin/login')).toBe(true)
   expect(isOpenAdminPath('/admin/aceptar')).toBe(true)
   expect(isOpenAdminPath('/admin/aceptar/confirmar')).toBe(true)
+  expect(isOpenAdminPath('/admin/recuperar')).toBe(true)
+  expect(isOpenAdminPath('/admin/recuperarx')).toBe(false)
   expect(isOpenAdminPath('/admin/loginx')).toBe(false)
   expect(isOpenAdminPath('/admin')).toBe(false)
 })

@@ -1,24 +1,25 @@
 import { describe, expect, test } from 'vitest'
-import { INVITE_COOKIE, inviteCookieOptions, isFreshLinkAuth } from './accept'
+import { INVITE_COOKIE, inviteCookieOptions, parseAcceptLink } from './accept'
 
-describe('isFreshLinkAuth (flujo implícito del enlace de invitación)', () => {
-  const now = 1_800_000_000
-  test('enlace de invitación/recuperación/OTP verificado hace ≤ 15 min', () => {
-    expect(isFreshLinkAuth([{ method: 'invite', timestamp: now - 30 }], now)).toBe(true)
-    expect(isFreshLinkAuth([{ method: 'otp', timestamp: now - 14 * 60 }], now)).toBe(true)
-    expect(isFreshLinkAuth([{ method: 'recovery', timestamp: now }], now)).toBe(true)
+describe('parseAcceptLink', () => {
+  const p = (q: string) => parseAcceptLink(new URLSearchParams(q))
+  test('token_hash + invite/recovery', () => {
+    expect(p('token_hash=abc&type=invite')).toEqual({ tokenHash: 'abc', type: 'invite' })
+    expect(p('token_hash=abc&type=recovery')).toEqual({ tokenHash: 'abc', type: 'recovery' })
   })
-  test('viejo, por contraseña/OAuth o sin formato detallado → false', () => {
-    expect(isFreshLinkAuth([{ method: 'invite', timestamp: now - 16 * 60 }], now)).toBe(false)
-    expect(isFreshLinkAuth([{ method: 'password', timestamp: now }], now)).toBe(false)
-    expect(isFreshLinkAuth([{ method: 'oauth', timestamp: now }], now)).toBe(false)
-    expect(isFreshLinkAuth(['otp'], now)).toBe(false)
-    expect(isFreshLinkAuth(undefined, now)).toBe(false)
-    expect(isFreshLinkAuth([{ method: 'invite', timestamp: now + 3600 }], now)).toBe(false)
+  test('otros tipos, PKCE (?code), sin token o token enorme → null', () => {
+    expect(p('token_hash=abc&type=magiclink')).toBeNull()
+    expect(p('token_hash=abc&type=signup')).toBeNull()
+    expect(p('token_hash=abc&type=email_change')).toBeNull()
+    expect(p('code=abc')).toBeNull()
+    expect(p('type=invite')).toBeNull()
+    expect(p('access_token=x&refresh_token=y')).toBeNull()
+    expect(p(`token_hash=${'a'.repeat(513)}&type=invite`)).toBeNull()
   })
 })
 
-test('cookie invite_verified: httpOnly, 15 min, solo /admin', () => {
+test('cookie invite_verified: httpOnly, 15 min, solo /admin (o /super)', () => {
   expect(INVITE_COOKIE).toBe('invite_verified')
   expect(inviteCookieOptions(true)).toEqual({ httpOnly: true, sameSite: 'lax', secure: true, path: '/admin', maxAge: 900 })
+  expect(inviteCookieOptions(false, '/super')).toEqual({ httpOnly: true, sameSite: 'lax', secure: false, path: '/super', maxAge: 900 })
 })
