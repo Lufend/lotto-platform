@@ -1,7 +1,8 @@
 /**
  * Datos de rendimiento SOLO para staging (Plan 5, Task 5): cliente propio `perf-<rand>` con rifas grandes.
  * Nunca toca `demo` ni otros clientes: todo se crea y se borra por el id del cliente `perf-*`.
- * Lee SUPABASE_DB_URL de DOTENV_CONFIG_PATH (por defecto .env.test); nunca lo imprime.
+ * Lee SUPABASE_DB_URL de DOTENV_CONFIG_PATH (por defecto .env.test); nunca lo imprime. Solo corre contra el
+ * proyecto de staging (lib/ops/staging-guard.ts; `--i-know-this-is-staging` para omitir la guarda).
  *
  * Solo se guardan los boletos NO disponibles (pagados), así que el tamaño depende de lo vendido
  * (medido en staging: ≈ 160–195 B por fila con sus índices; ver docs/perf-2026-10.md). Revisa `size` antes de
@@ -22,6 +23,7 @@
 import { randomBytes } from 'node:crypto'
 import { config } from 'dotenv'
 import postgres from 'postgres'
+import { assertStaging } from '../lib/ops/staging-guard'
 
 config({ path: process.env.DOTENV_CONFIG_PATH ?? '.env.test', quiet: true })
 
@@ -48,6 +50,12 @@ function fractionArg(def: number): number {
 const url = process.env.SUPABASE_DB_URL
 if (!url) {
   console.error('Falta SUPABASE_DB_URL')
+  process.exit(1)
+}
+try {
+  assertStaging(url, process.env.SUPABASE_URL)
+} catch (err) {
+  console.error((err as Error).message)
   process.exit(1)
 }
 const sql = postgres(url, { max: 1, onnotice: () => {} })

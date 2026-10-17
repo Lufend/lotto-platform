@@ -45,9 +45,10 @@ export async function GET(req: Request): Promise<Response> {
     if (!raffle) return text('No encontramos la rifa.', 404)
 
     // La primera página antes de responder: un error aquí es un 500 limpio y no un archivo cortado.
+    // `exportSegments` nunca devuelve una lista vacía (sin boletos o total 0: un solo tramo abierto).
     const segments = exportSegments(raffle.start_from, raffle.total_tickets, raffle.is_sign ? 12 : 1)
     const fetchPage = (seg: (typeof segments)[number], after: { number: number; sign: number }) =>
-      fetchExportPage(supabase, raffle.id, filters, after, EXPORT_PAGE_SIZE, seg.before)
+      fetchExportPage(supabase, raffle.id, filters, after, EXPORT_PAGE_SIZE, seg.before ?? undefined)
     const firstPage = await fetchPage(segments[0], segmentStart(segments[0]))
 
     const stream = orderedExportStream({

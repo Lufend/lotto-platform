@@ -21,27 +21,39 @@ function fakeFetch(taken: Row[], calls: ExportSegment[] = []) {
     calls.push(seg)
     await new Promise((r) => setTimeout(r, Math.random() * 5))
     return sorted
-      .filter((t) => (t.number > after.number || (t.number === after.number && t.sign > after.sign)) && t.number < seg.before)
+      .filter(
+        (t) =>
+          (t.number > after.number || (t.number === after.number && t.sign > after.sign)) &&
+          (seg.before === null || t.number < seg.before),
+      )
       .slice(0, pageSize)
   }
 }
 
 describe('exportSegments', () => {
-  test('cubre [start, start+total) sin huecos; tamaño según boletos por número', () => {
+  test('cortes cada `size` números dentro del rango; primer tramo abierto abajo y último arriba', () => {
     expect(exportSegments(1, 10, 1, 4)).toEqual([
-      { from: 1, before: 5 },
+      { from: null, before: 5 },
       { from: 5, before: 9 },
-      { from: 9, before: 11 },
+      { from: 9, before: null },
     ])
     // Con signo: 12 boletos por número → tramos de floor(25 000 / 12) números.
     const segs = exportSegments(0, 1_000_000, 12)
-    expect(segs[0]).toEqual({ from: 0, before: 2083 })
-    expect(segs[segs.length - 1].before).toBe(1_000_000)
-    expect(exportSegments(5, 3, 1)).toEqual([{ from: 5, before: 8 }])
+    expect(segs[0]).toEqual({ from: null, before: 2083 })
+    expect(segs[1]).toEqual({ from: 2083, before: 4166 })
+    expect(segs[segs.length - 1].before).toBeNull()
+    expect(exportSegments(5, 3, 1)).toEqual([{ from: null, before: null }])
   })
 
-  test('segmentStart: el siguiente cursor es el número `from` con cualquier signo', () => {
+  test('total 0 (o negativo): un solo tramo abierto, nunca una lista vacía', () => {
+    expect(exportSegments(1, 0, 1)).toEqual([{ from: null, before: null }])
+    expect(exportSegments(1, -5, 1)).toEqual([{ from: null, before: null }])
+  })
+
+  test('segmentStart: sin cota → (-1, -1); con `from` → el siguiente es `from` con cualquier signo', () => {
+    expect(segmentStart({ from: null, before: 10 })).toEqual({ number: -1, sign: -1 })
     expect(segmentStart({ from: 0, before: 10 })).toEqual({ number: -1, sign: 12 })
+    expect(segmentStart({ from: 7, before: null })).toEqual({ number: 6, sign: 12 })
   })
 })
 
@@ -64,6 +76,29 @@ describe('orderedExportStream', () => {
     const expected = [...taken].sort((a, b) => a.number - b.number || a.sign - b.sign).map((r) => `${r.number}:${r.sign}\n`)
     expect(csv).toBe('H\n' + expected.join(''))
     expect(new Set(calls.map((c) => c.from)).size).toBe(13)
+  })
+
+  test('boletos fuera del rango de la rifa (abajo de start_from y arriba del final) también salen, en orden', async () => {
+    // Rifa 100–199 (start_from 100, total 100) con boletos 0, 5 y 99 abajo y 200, 950 arriba (rango cambiado con
+    // boletos vendidos); tramos de 30 números.
+    const inside = Array.from({ length: 100 }, (_, i) => ({ number: 100 + i, sign: 0 })).filter((t) => t.number % 4 === 0)
+    const taken: Row[] = [{ number: 0, sign: 0 }, { number: 5, sign: 3 }, { number: 99, sign: 0 }, ...inside, { number: 200, sign: 0 }, { number: 950, sign: 1 }]
+    const csv = await readAll(
+      orderedExportStream({
+        segments: exportSegments(100, 100, 1, 30),
+        fetchPage: fakeFetch(taken)(4),
+        pageSize: 4,
+        concurrency: 3,
+        head: '',
+        format: (rows) => rows.map((r) => `${r.number}:${r.sign}\n`).join(''),
+      }),
+    )
+    const lines = csv.trim().split('\n')
+    const expected = [...taken].sort((a, b) => a.number - b.number || a.sign - b.sign).map((r) => `${r.number}:${r.sign}`)
+    expect(lines).toEqual(expected)
+    expect(new Set(lines).size).toBe(lines.length)
+    expect(lines[0]).toBe('0:0')
+    expect(lines.slice(-2)).toEqual(['200:0', '950:1'])
   })
 
   test('usa la primera página ya leída sin volver a pedirla', async () => {
@@ -92,7 +127,7 @@ describe('orderedExportStream', () => {
       segments: exportSegments(1, 100, 1, 10),
       fetchPage: async (seg) => {
         if (seg.from === 21) throw boom
-        return [{ number: seg.from, sign: 0 }]
+        return [{ number: seg.from ?? 0, sign: 0 }]
       },
       pageSize: 10,
       concurrency: 4,

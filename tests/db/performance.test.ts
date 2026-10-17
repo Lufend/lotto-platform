@@ -29,14 +29,14 @@ afterAll(async () => {
   await sql.end()
 })
 
-/** Boletos de `numbers` (signo 0) con el estado dado, todos en un apartado nuevo. */
-async function sell(t: Tenant, raffleId: string, numbers: number[], status = 'paid') {
+/** Boletos de `numbers` (signo `sign`, 0 por omisión) con el estado dado, todos en un apartado nuevo. */
+async function sell(t: Tenant, raffleId: string, numbers: number[], status = 'paid', sign = 0) {
   const [c] = await sql`insert into contacts(tenant_id, phone, name) values (${t.tenantId}, ${'77' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}, 'Ana')
     returning id`
   const [r] = await sql`insert into reservations(tenant_id, raffle_id, contact_id, idempotency_key)
     values (${t.tenantId}, ${raffleId}, ${c.id}, ${randomUUID()}) returning id`
   await sql`insert into tickets(raffle_id, sign, number, tenant_id, reservation_id, contact_id, status)
-    select ${raffleId}, 0, n, ${t.tenantId}, ${r.id}, ${c.id}, ${status} from unnest(${numbers}::int[]) as n`
+    select ${raffleId}, ${sign}, n, ${t.tenantId}, ${r.id}, ${c.id}, ${status} from unnest(${numbers}::int[]) as n`
 }
 
 async function newRaffle(t: Tenant, code: string, total: number) {
@@ -73,6 +73,23 @@ describe('random_available (muestreo adaptativo)', () => {
     expect(z).toHaveLength(2)
   })
 
+  test('p_sign ≠ 0: solo cuenta los ocupados de ese signo', async () => {
+    const [r] = await sql`insert into raffles(tenant_id, code, name, title, total_tickets, digits, start_from, date_mode,
+        is_active, is_ready_for_sale, is_sign) values (${a.tenantId}, 'PSIGN', 'PSIGN', 'PSIGN', 60, 5, 1, 'SOLD_OUT', true, true, true)
+      returning id`
+    const id = r.id as string
+    // Signo 3: libres solo 10, 20 y 30. Signo 4: todo libre salvo 1–5.
+    await sell(a, id, Array.from({ length: 60 }, (_, i) => i + 1).filter((n) => ![10, 20, 30].includes(n)), 'paid', 3)
+    await sell(a, id, [1, 2, 3, 4, 5], 'paid', 4)
+    const [{ s3 }] = await sql`select random_available(${id}, 10, 3) as s3`
+    expect([...(s3 as number[])].sort((x, y) => x - y)).toEqual([10, 20, 30])
+    const [{ s4 }] = await sql`select random_available(${id}, 50, 4) as s4`
+    expect(s4).toHaveLength(50)
+    expect((s4 as number[]).some((n) => n <= 5)).toBe(false)
+    const [{ s0 }] = await sql`select random_available(${id}, 60, 0) as s0`
+    expect(s0).toHaveLength(60) // signo 0 sin boletos (no se usa en rifas con signo, pero la función no mezcla signos)
+  })
+
   test('agotada: arreglo vacío', async () => {
     const id = await newRaffle(a, 'PFULL', 30)
     await sell(a, id, Array.from({ length: 30 }, (_, i) => i + 1))
@@ -97,6 +114,26 @@ describe('admin_export_tickets before_number', () => {
     expect(r3.items.map((x: any) => x.number)).toEqual([1, 2, 10, 11, 12, 50])
     await expect(page(null, { before_number: '1.5' })).rejects.toThrow(/invalid_input/)
     await expect(page(null, { before_number: 'x' })).rejects.toThrow(/invalid_input/)
+  })
+})
+
+describe('admin_export_tickets fuera del rango de la rifa', () => {
+  test('sin before_number y con cursor (-1, -1) salen boletos abajo de start_from y arriba del final', async () => {
+    const [r] = await sql`insert into raffles(tenant_id, code, name, title, total_tickets, digits, start_from, date_mode,
+        is_active, is_ready_for_sale) values (${a.tenantId}, 'PRNG', 'PRNG', 'PRNG', 100, 5, 100, 'SOLD_OUT', true, true)
+      returning id`
+    const id = r.id as string
+    await sell(a, id, [3, 99, 100, 150, 199, 200, 5000])
+    const page = (after: [number, number] | null, f: object) =>
+      asUser(adminA.id, async (tx) =>
+        (await tx`select admin_export_tickets(${id}, ${sql.json(f as any)}, ${after?.[0] ?? null}, ${after?.[1] ?? null}, 100) as r`)[0].r,
+      )
+    const all: any = await page([-1, -1], {})
+    expect(all.items.map((x: any) => x.number)).toEqual([3, 99, 100, 150, 199, 200, 5000])
+    const head: any = await page([-1, -1], { before_number: 150 })
+    expect(head.items.map((x: any) => x.number)).toEqual([3, 99, 100])
+    const tail: any = await page([149, 12], {})
+    expect(tail.items.map((x: any) => x.number)).toEqual([150, 199, 200, 5000])
   })
 })
 

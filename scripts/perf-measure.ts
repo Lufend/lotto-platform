@@ -2,12 +2,14 @@
  * Mide `random_available` en staging (Plan 5, Task 5) sobre una rifa del cliente `perf-*` de
  * `scripts/perf-seed.ts`. Llama la función directo por SQL (sin el límite por IP de la API) y reporta p50/p95 del
  * tiempo de ida y vuelta, y el mismo restando la mediana de `select 1` (≈ tiempo en el servidor).
- * Lee SUPABASE_DB_URL de DOTENV_CONFIG_PATH (por defecto .env.test); nunca lo imprime.
+ * Lee SUPABASE_DB_URL de DOTENV_CONFIG_PATH (por defecto .env.test); nunca lo imprime. Solo corre contra el
+ * proyecto de staging (lib/ops/staging-guard.ts; `--i-know-this-is-staging` para omitir la guarda).
  *
  * Uso: npx tsx scripts/perf-measure.ts --raffle <uuid> [--counts 10,100,1000] [--calls 20]
  */
 import { config } from 'dotenv'
 import postgres from 'postgres'
+import { assertStaging } from '../lib/ops/staging-guard'
 
 config({ path: process.env.DOTENV_CONFIG_PATH ?? '.env.test', quiet: true })
 
@@ -28,6 +30,7 @@ async function main() {
   const calls = Number(arg('--calls') ?? 20)
   const url = process.env.SUPABASE_DB_URL
   if (!url) throw new Error('Falta SUPABASE_DB_URL')
+  assertStaging(url, process.env.SUPABASE_URL)
   const sql = postgres(url, { max: 1, onnotice: () => {} })
   try {
     const [r] = await sql<{ slug: string; total: number; sold: number }[]>`

@@ -47,7 +47,8 @@ export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected
   const cols = Math.max(1, Math.floor((width || 320) / (digits * 10 + 20)))
   // Con ocupados ocultos solo se virtualizan los libres. El buffer (4 B por boleto) se reserva una vez por
   // tamaño de rifa y se reescribe en cada mapa nuevo (cada 30 s o por Realtime), en vez de 4 MB nuevos por
-  // refresco en una rifa de un millón.
+  // refresco en una rifa de un millón. Ojo: la vista `available` comparte el buffer; un render descartado (render
+  // concurrente) lo reescribiría bajo la vista confirmada hasta el siguiente commit. Aquí no hay transiciones.
   const buffer = useMemo(() => (showTaken ? null : new Int32Array(total)), [showTaken, total])
   const available = useMemo(
     () => (bits && buffer ? availableInto(bits, total, startFrom, buffer) : null),
