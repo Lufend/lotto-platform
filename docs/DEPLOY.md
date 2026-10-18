@@ -27,7 +27,16 @@ Preview si usas despliegues de vista previa con su propio proyecto de Supabase).
 Solo para desarrollo y pruebas (no van en Vercel): `SUPABASE_DB_URL` (pooler de sesión, migraciones,
 seed y pruebas de BD), `E2E_*_EMAIL` / `E2E_*_PASSWORD` (usuarios de Playwright: admin, seller,
 outsider y super; los crea `npm run e2e:users`) y
-`DOTENV_CONFIG_PATH` (lo fija `npm run test:db`). `NODE_ENV` lo define Vercel (`production`).
+`DOTENV_CONFIG_PATH` (lo fija `npm run test:db`). `NODE_ENV` lo define Vercel (`production`), igual que
+`VERCEL=1` (activa Vercel Analytics / Speed Insights, `lib/monitoring.ts`) y `VERCEL_GIT_COMMIT_SHA` (versión
+que reporta `/api/health`); no se configuran a mano.
+
+**IP del visitante** (`clientIp` en `lib/request.ts`, límites por IP): se toma el **primer** valor de
+`X-Forwarded-For` (o `X-Real-IP`). En Vercel es correcto: su borde reescribe ese header con la IP real del
+cliente. Si la app se sirviera detrás de otro proxy o expuesta directo, un visitante podría falsificar el header
+y esquivar los límites por IP: habría que tomar la IP del proxy de confianza.
+
+**Operación** (CI, `/api/health`, monitoreo, respaldos y restauración): ver `ops/README.md`.
 
 Referencia de nombres: `.env.example`. Para revisar que no falte ninguna:
 `grep -rn "process.env" app lib components proxy.ts`.
@@ -219,6 +228,7 @@ Sin acceso a `/super` (p. ej. antes de crear el superadmin), el alta manual sigu
 
 ## 4. Lista de verificación manual después de cada despliegue
 
+- [ ] `curl -i https://<PLATFORM_DOMAIN>/api/health` → `200` con `"db":"ok"` y `version` = commit desplegado.
 - [ ] `https://<dominio>/` carga la portada del cliente (logo, rifas) y `/admin` pide iniciar sesión.
 - [ ] `ALLOW_DEV_TENANT_HOSTS` **no** existe en Production.
 - [ ] `https://<PLATFORM_DOMAIN>/` muestra la landing y `/super` pide iniciar sesión; `/admin` ahí da 404.

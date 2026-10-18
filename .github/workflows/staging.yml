@@ -1,0 +1,98 @@
+# Pruebas contra la BD de STAGING (ops/README.md §1): solo manual (Actions → "Staging" → Run workflow).
+# Lee los secretos del repositorio listados en ops/README.md; nunca los imprime. Nunca apuntar a producción.
+name: Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Qué correr
+        type: choice
+        options: [all, db, e2e]
+        default: all
+
+permissions:
+  contents: read
+
+# Una corrida a la vez: las suites escriben en la misma BD compartida.
+concurrency:
+  group: staging-db
+  cancel-in-progress: false
+
+env:
+  SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+  SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+  SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+  SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  db:
+    name: test:db (staging)
+    if: inputs.suite == 'all' || inputs.suite == 'db'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Secretos presentes (sin imprimirlos)
+        run: |
+          for v in SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL; do
+            [ -n "${!v}" ] || { echo "::error::Falta el secreto de $v (ops/README.md)"; exit 1; }
+          done
+      - run: npm run test:db
+
+  e2e:
+    name: e2e (staging)
+    needs: db
+    # Corre aunque se haya omitido `db` (suite = e2e), pero no si `db` falló.
+    if: always() && (inputs.suite == 'all' || inputs.suite == 'e2e') && needs.db.result != 'failure' && needs.db.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+      PLATFORM_DOMAIN: panel.localhost
+      E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+      E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+      E2E_SELLER_EMAIL: ${{ secrets.E2E_SELLER_EMAIL }}
+      E2E_SELLER_PASSWORD: ${{ secrets.E2E_SELLER_PASSWORD }}
+      E2E_OUTSIDER_EMAIL: ${{ secrets.E2E_OUTSIDER_EMAIL }}
+      E2E_OUTSIDER_PASSWORD: ${{ secrets.E2E_OUTSIDER_PASSWORD }}
+      E2E_SUPER_EMAIL: ${{ secrets.E2E_SUPER_EMAIL }}
+      E2E_SUPER_PASSWORD: ${{ secrets.E2E_SUPER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Secretos presentes (sin imprimirlos)
+        run: |
+          for v in SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL \
+                   E2E_ADMIN_EMAIL E2E_ADMIN_PASSWORD E2E_SELLER_EMAIL E2E_SELLER_PASSWORD \
+                   E2E_OUTSIDER_EMAIL E2E_OUTSIDER_PASSWORD E2E_SUPER_EMAIL E2E_SUPER_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::Falta el secreto de $v (ops/README.md)"; exit 1; }
+          done
+      # Chromium resuelve *.localhost solo; Node (fetch de los helpers) usa el resolvedor del sistema
+      # (systemd-resolved sí resuelve *.localhost). Fijamos los hosts fijos y comprobamos uno aleatorio
+      # (los specs crean clientes `e2e-<rand>.localhost`).
+      - name: Hosts de desarrollo (*.localhost)
+        run: |
+          echo "127.0.0.1 demo.localhost panel.localhost" | sudo tee -a /etc/hosts
+          getent hosts demo.localhost panel.localhost "e2e-$RANDOM.localhost"
+      - run: npx playwright install --with-deps chromium
+      - name: Usuarios E2E del panel (idempotente)
+        run: npm run e2e:users
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7

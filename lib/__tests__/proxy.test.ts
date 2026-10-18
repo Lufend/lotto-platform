@@ -363,3 +363,25 @@ describe('404 reales del sitio público', () => {
     err.mockRestore()
   })
 })
+
+describe('chequeo de salud /api/health', () => {
+  beforeEach(() => vi.stubEnv('PLATFORM_DOMAIN', 'panel.localhost'))
+  afterEach(() => vi.unstubAllEnvs())
+
+  test.each(['http://panel.localhost:3000', 'http://demo.localhost:3000', 'http://nadie.localhost:3000'])(
+    '%s/api/health pasa sin resolver cliente, sin 404 y sin x-tenant-id',
+    async (origin) => {
+      const res = await proxy(req(`${origin}/api/health`))
+      expect(res.headers.get('x-middleware-rewrite')).toBeNull()
+      expect(res.headers.get('x-middleware-next')).toBe('1')
+      expect(forwarded(res, 'x-tenant-id')).toBeNull()
+      expect(resolveTenant).not.toHaveBeenCalled()
+      expect(refreshSession).not.toHaveBeenCalled()
+    },
+  )
+
+  test('solo la ruta exacta: /api/health/x en la plataforma sigue siendo 404', async () => {
+    const res = await proxy(req('http://panel.localhost:3000/api/health/x'))
+    expect(new URL(res.headers.get('x-middleware-rewrite')!).pathname).toBe('/no-encontrado/404')
+  })
+})

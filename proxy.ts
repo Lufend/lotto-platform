@@ -3,6 +3,7 @@ import { DEV_RESOLVER_CACHE_PATH, devResolverCacheClearAllowed, hostToLookup, re
 import { clearTenantResolverCache, getTenantSite, resolveTenant, SITE_REFRESH_MIN_MS } from '@/lib/tenant-resolver'
 import { needsSiteCheck, PUBLIC_FILES, publicPathExists } from '@/lib/public-routes'
 import { refreshSession } from '@/lib/supabase/proxy'
+import { HEALTH_PATH } from '@/lib/api/health-path'
 import { ADMIN_PATH_HEADER, isAdminPath, isOpenAdminPath, loginUrl } from '@/lib/admin/paths'
 import {
   isOpenSuperPath,
@@ -26,6 +27,7 @@ const NOT_FOUND_REWRITE = '/no-encontrado/404'
  * - Inyecta `x-tenant-id` en la request (lo lee `getTenant()`).
  * - Host desconocido → rewrite a `/not-configured`; cliente suspendido → `/not-configured?m=suspended`
  *   ("Sitio en mantenimiento"). La resolución se cachea 60 s en el proceso del proxy (`resolveTenant`).
+ * - `/api/health` pasa directo en cualquier host (sin cliente ni `x-tenant-id`).
  * - Solo en desarrollo: `POST /__dev/tenant-cache` desde un host local vacía esa caché (E2E).
  * - Panel (`/admin/**`): refresca la sesión de Supabase (cookies) y, sin sesión, manda las
  *   navegaciones GET al login con `next`. La autorización real (membresía y rol) es `requireMember()`.
@@ -40,6 +42,8 @@ export async function proxy(request: NextRequest) {
     clearTenantResolverCache()
     return new NextResponse(null, { status: 204 })
   }
+  // Chequeo de salud: en cualquier host y sin resolver cliente (ni 404 de plataforma ni `/not-configured`).
+  if (request.nextUrl.pathname === HEALTH_PATH) return NextResponse.next({ request: { headers: forwardHeaders(request) } })
   const lookup = hostToLookup(host, request.nextUrl.searchParams, process.env.PLATFORM_DOMAIN ?? '')
 
   if (lookup.kind === 'platform') return platformProxy(request)

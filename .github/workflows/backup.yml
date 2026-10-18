@@ -1,0 +1,52 @@
+# Respaldo lógico opcional (ops/README.md §4.2). Alternativa/complemento a PITR de Supabase Pro.
+# Desactivado por defecto: solo manual hasta que se descomente `schedule`. Requiere los secretos
+# BACKUP_DB_URL (pooler de sesión del proyecto a respaldar) y BACKUP_PASSPHRASE (cifrado simétrico).
+# El dump contiene datos personales: se cifra con GPG (AES256) ANTES de subirlo como artefacto privado.
+name: Backup
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '17 9 * * *' # diario 09:17 UTC (03:17 hora del centro de México)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Secretos presentes (sin imprimirlos)
+        env:
+          BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          [ -n "$BACKUP_DB_URL" ] || { echo "::error::Falta el secreto BACKUP_DB_URL"; exit 1; }
+          [ -n "$BACKUP_PASSPHRASE" ] || { echo "::error::Falta el secreto BACKUP_PASSPHRASE"; exit 1; }
+      # pg_dump 17 = versión mayor del servidor de Supabase (pg_dump no puede respaldar un servidor más nuevo).
+      - name: pg_dump (public + auth) cifrado
+        env:
+          BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p backup
+          stamp=$(date -u +%Y%m%dT%H%MZ)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          docker run --rm -e BACKUP_DB_URL postgres:17 \
+            sh -c 'pg_dump "$BACKUP_DB_URL" --no-owner --no-privileges --schema=public --schema=auth --format=custom' \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --pinentry-mode loopback \
+                  --passphrase-fd 3 3<<<"$BACKUP_PASSPHRASE" -o "backup/db-$stamp.dump.gpg"
+          ls -l backup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ env.STAMP }}
+          path: backup/
+          retention-days: 30
+          if-no-files-found: error
