@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { createTenant, sql } from './helpers'
+import { createTenant, sql, untilRateLimited } from './helpers'
 import { handleBitmap, handleRandom, handleRoulette, handleSearch } from '@/lib/api/raffle-read'
 import { handleContact } from '@/lib/api/contact'
 import { handleTickets } from '@/lib/api/tickets'
@@ -7,7 +7,7 @@ import { bitmapFromBase64, isTaken } from '@/lib/domain/bitmap'
 
 afterAll(async () => {
   // Solo cubetas de esta prueba (IPs 10.77.x.x).
-  await sql`delete from rate_limits where key like 'read:ip:10.77.%'`
+  await sql`delete from rate_limits where key like 'read:ip:10.77.%' or key like 'read:poll:10.77.%'`
   await sql.end()
 })
 
@@ -136,31 +136,85 @@ describe('API de lectura', () => {
     }
   })
 
-  test('read:ip 120/min compartido por bitmap/search/random/ruleta → 429; otra IP sigue en 200', async () => {
+  // Llena una cubeta de 1 minuto hasta su tope (ventana actual y la siguiente, por si el minuto cambia).
+  const fill = (key: string, count: number) => sql`
+    insert into rate_limits(key, window_start, count)
+    select ${key}, date_bin('1 minute', now() + make_interval(mins => m), timestamptz 'epoch'), ${count}
+    from generate_series(0, 1) m
+    on conflict (key, window_start) do update set count = excluded.count`
+  const throwIf429 = async (res: Promise<Response>) => {
+    const r = await res
+    if (r.status === 429) throw new Error('rate_limited')
+    expect(r.status).toBe(200)
+  }
+
+  test('read:poll: exactamente 600/min por IP y rifa, compartido por bitmap y ruleta', async () => {
+    // 600 llamadas seguidas tardan > 1 min por el pooler (la serie cruzaría siempre de ventana): se llena la
+    // cubeta a 590 (ventana actual y siguiente) y se miden las 10 restantes de forma exacta.
+    let mine = ''
+    const r = await untilRateLimited(10, '1 minute', async () => {
+      mine = ip()
+      const m = mine
+      await fill(`read:poll:${m}:${t.raffleId}`, 590)
+      return (i) =>
+        i % 2
+          ? sql`select get_taken_bitmap_limited(${t.raffleId}, 0, ${m})`
+          : sql`select public_roulette_draws_limited(${t.raffleId}, 20, ${m})`
+    })
+    expect(r.ok).toBe(10)
+    expect(r.error).toMatch(/rate_limited/)
+    // Misma IP: otra rifa tiene su propia cubeta y búsqueda/azar van por read:ip.
+    await sql`select get_taken_bitmap_limited(${other.raffleId}, 0, ${mine})`
+    await sql`select search_numbers_limited(${t.raffleId}, 'contains', '5', 0, ${mine})`
+  }, 180_000)
+
+  test('read:ip: exactamente 120/min por IP, compartido por búsqueda y azar (no por rifa)', async () => {
+    let mine = ''
+    const r = await untilRateLimited(120, '1 minute', () => {
+      mine = ip()
+      const m = mine
+      // Alterna rifas: la cubeta es solo por IP.
+      return (i) =>
+        i % 2
+          ? sql`select search_numbers_limited(${i % 4 === 1 ? t.raffleId : other.raffleId}, 'contains', '5', 0, ${m})`
+          : sql`select random_available_limited(${i % 4 === 0 ? t.raffleId : other.raffleId}, 1, 0, ${m})`
+    })
+    expect(r.ok).toBe(120)
+    expect(r.error).toMatch(/rate_limited/)
+    // El sondeo de la misma IP no se ve afectado.
+    await sql`select get_taken_bitmap_limited(${t.raffleId}, 0, ${mine})`
+    await sql`select public_roulette_draws_limited(${t.raffleId}, 20, ${mine})`
+  }, 120_000)
+
+  test('handlers: cubeta de sondeo llena → bitmap y ruleta 429 (no-store); búsqueda, azar y otra IP siguen en 200', async () => {
     await sql`update tenants set settings = settings || '{"roulette_public": true}'::jsonb where id = ${t.tenantId}`
     const mine = ip()
-    const calls = [
-      () => handleBitmap(req(`/x`, t.tenantId, mine), t.raffleId),
-      () => handleSearch(req(`/x?mode=contains&q=5`, t.tenantId, mine), t.raffleId),
-      () => handleRandom(req(`/x?count=1`, t.tenantId, mine), t.raffleId),
-      () => handleRoulette(req(`/x`, t.tenantId, mine), t.raffleId),
-    ]
-    // Cubeta de 1 minuto con 120: si las cuatro rutas comparten la cubeta, el primer 429 llega a más tardar
-    // en la llamada 241 aunque se cruce de cubeta (con cubetas separadas tardaría ≥ 481). Sin depender del minuto.
-    let limited: Response | null = null
-    let ok = 0
-    for (let i = 0; i < 241 && !limited; i++) {
-      const res = await calls[i % calls.length]()
-      if (res.status === 429) limited = res
-      else {
-        expect(res.status).toBe(200)
-        ok++
-      }
+    await fill(`read:poll:${mine}:${t.raffleId}`, 600)
+    for (const res of [
+      await handleBitmap(req(`/x`, t.tenantId, mine), t.raffleId),
+      await handleRoulette(req(`/x`, t.tenantId, mine), t.raffleId),
+    ]) {
+      expect(res.status).toBe(429)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+      expect((await res.json()).error).toBe('rate_limited')
     }
-    expect(limited).not.toBeNull()
-    expect(ok).toBeGreaterThanOrEqual(120)
-    expect(limited!.headers.get('cache-control')).toBe('no-store')
-    expect((await limited!.json()).error).toBe('rate_limited')
-    expect((await handleBitmap(req(`/x`, t.tenantId, ip()), t.raffleId)).status).toBe(200)
-  }, 180_000)
+    await throwIf429(handleSearch(req(`/x?mode=contains&q=5`, t.tenantId, mine), t.raffleId))
+    await throwIf429(handleRandom(req(`/x?count=1`, t.tenantId, mine), t.raffleId))
+    await throwIf429(handleBitmap(req(`/x`, t.tenantId, ip()), t.raffleId))
+  })
+
+  test('handlers: cubeta read:ip llena → búsqueda y azar 429; el sondeo de la misma IP sigue en 200', async () => {
+    await sql`update tenants set settings = settings || '{"roulette_public": true}'::jsonb where id = ${t.tenantId}`
+    const mine = ip()
+    await fill(`read:ip:${mine}`, 120)
+    for (const res of [
+      await handleSearch(req(`/x?mode=contains&q=5`, t.tenantId, mine), t.raffleId),
+      await handleRandom(req(`/x?count=1`, t.tenantId, mine), t.raffleId),
+    ]) {
+      expect(res.status).toBe(429)
+      expect((await res.json()).error).toBe('rate_limited')
+    }
+    await throwIf429(handleBitmap(req(`/x`, t.tenantId, mine), t.raffleId))
+    await throwIf429(handleRoulette(req(`/x`, t.tenantId, mine), t.raffleId))
+  })
 })

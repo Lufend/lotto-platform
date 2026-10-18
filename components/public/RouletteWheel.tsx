@@ -6,8 +6,12 @@ import { targetRotation } from '@/lib/domain/roulette-wheel'
 import { drawKey, newestUnseen, parseDraws, type PublicDraw } from '@/lib/domain/roulette'
 import { formatNumber } from '@/lib/domain/opportunities'
 import { signName } from '@/lib/domain/signs'
+import { backoffDelay } from '@/lib/domain/backoff'
 
 export const POLL_MS = 5000
+/** Tras un 429 (límite por IP y rifa): reintento exponencial con jitter, 5–10 s, 10–20 s, … hasta 30–60 s. */
+const BACKOFF_BASE_MS = 2 * POLL_MS
+const BACKOFF_MAX_MS = 60_000
 
 const REDUCED = '(prefers-reduced-motion: reduce)'
 function subscribeReduced(cb: () => void) {
@@ -33,7 +37,8 @@ function timeLabel(iso: string) {
 /**
  * Ruleta pública de solo lectura: el público **no** puede girar. Consulta los giros cada 5 s; cuando
  * llega uno nuevo, la rueda gira hasta el último dígito del número (ya decidido en el servidor) y
- * luego lo muestra. Con `prefers-reduced-motion` no hay animación.
+ * luego lo muestra. Con `prefers-reduced-motion` no hay animación. Ante un 429 espera más entre consultas
+ * (exponencial con jitter) y muestra "Actualizando… reintentando" hasta la siguiente respuesta buena.
  */
 export function PublicRoulette({ raffleId, digits, initialDraws }: { raffleId: string; digits: number; initialDraws: PublicDraw[] }) {
   const reducedMotion = useReducedMotion()
@@ -44,16 +49,22 @@ export function PublicRoulette({ raffleId, digits, initialDraws }: { raffleId: s
   const seen = useRef<string | null>(initialDraws[0] ? drawKey(initialDraws[0]) : '')
   const busy = useRef(false)
   const pending = useRef<{ draw: PublicDraw; list: PublicDraw[] } | null>(null)
+  const [retrying, setRetrying] = useState(false)
 
   useEffect(() => {
     let stop = false
-    async function poll() {
-      if (busy.current || document.hidden) return
+    let timer: number | undefined
+    let attempt = 0
+    /** `'limited'` = 429; `'ok'` = respuesta buena; `'skip'` = no se consultó o falló otra cosa. */
+    async function poll(): Promise<'limited' | 'ok' | 'skip'> {
+      if (busy.current || document.hidden) return 'skip'
       try {
         const res = await fetch(`/api/raffles/${raffleId}/roulette`, { cache: 'no-store' })
-        if (!res.ok || stop) return
+        if (stop) return 'skip'
+        if (res.status === 429) return 'limited'
+        if (!res.ok) return 'skip'
         const list = parseDraws(((await res.json()) as { draws?: unknown }).draws)
-        if (stop || busy.current) return
+        if (stop || busy.current) return 'ok'
         const next = newestUnseen(list, seen.current)
         if (!next) {
           setDraws(list)
@@ -63,7 +74,7 @@ export function PublicRoulette({ raffleId, digits, initialDraws }: { raffleId: s
             seen.current = latest ? drawKey(latest) : ''
             setShown(latest)
           }
-          return
+          return 'ok'
         }
         // La lista se actualiza al detenerse la rueda, para no adelantar el resultado.
         seen.current = drawKey(next)
@@ -72,14 +83,31 @@ export function PublicRoulette({ raffleId, digits, initialDraws }: { raffleId: s
         setShown(null)
         setRotation((r) => targetRotation(r, next.number % 10))
         setSpinning(true)
+        return 'ok'
       } catch {
         // Sin red: se reintenta en el siguiente ciclo.
+        return 'skip'
       }
     }
-    const t = window.setInterval(poll, POLL_MS)
+    // Cadena de timeouts (no setInterval) para poder alargar la espera tras un 429.
+    async function tick() {
+      const r = await poll()
+      if (stop) return
+      if (r === 'limited') {
+        setRetrying(true)
+        timer = window.setTimeout(tick, backoffDelay(attempt++, BACKOFF_BASE_MS, BACKOFF_MAX_MS))
+        return
+      }
+      if (r === 'ok') {
+        attempt = 0
+        setRetrying(false)
+      }
+      timer = window.setTimeout(tick, POLL_MS)
+    }
+    timer = window.setTimeout(tick, POLL_MS)
     return () => {
       stop = true
-      window.clearInterval(t)
+      window.clearTimeout(timer)
     }
   }, [raffleId])
 
@@ -103,6 +131,11 @@ export function PublicRoulette({ raffleId, digits, initialDraws }: { raffleId: s
         onSettled={settled}
         center={shown ? formatNumber(shown.number, digits) : ''}
       />
+      {retrying ? (
+        <p role="status" data-testid="roulette-retrying" className="-mt-3 text-center text-xs text-neutral-600">
+          Actualizando… reintentando en unos segundos
+        </p>
+      ) : null}
       <section aria-label="Último giro" aria-live="polite" className="rounded-2xl border-2 border-brand bg-white p-4 text-center shadow-sm">
         <h2 className="text-sm font-bold uppercase text-neutral-700">Último giro</h2>
         {spinning ? (

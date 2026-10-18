@@ -150,6 +150,8 @@ export const config = {
   // Corre en todo salvo los estáticos de Next y el favicon: así ninguna ruta (con punto,
   // `/apple-touch-icon.png`, archivos de `public/`…) llega a la app sin `x-tenant-id` resuelto
   // ni con uno enviado por el navegador. Los archivos de `public/` se sirven igual tras
-  // `NextResponse.next()` para hosts conocidos.
-  matcher: ['/((?!_next/static|_next/image|favicon\\.ico$).*)'],
+  // `NextResponse.next()` para hosts conocidos. También se excluye `/_vercel/` (Web Analytics y Speed
+  // Insights: `/_vercel/insights/*`, `/_vercel/speed-insights/*`): en el dominio de la plataforma el proxy los
+  // reescribía a 404 y la landing no reportaba. Son rutas de Vercel, no de la app (no necesitan tenant).
+  matcher: ['/((?!_next/static|_next/image|_vercel/|favicon\\.ico$).*)'],
 }

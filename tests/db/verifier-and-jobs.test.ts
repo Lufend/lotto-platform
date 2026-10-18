@@ -26,7 +26,7 @@ afterAll(async () => {
     await sql`delete from rate_limits where key like ${'proof:phone:' + t.tenantId + ':%'} or key like ${'reserve:phone:' + t.tenantId + ':%'}`
     await t.cleanup()
   }
-  const keys = [...usedIps.flatMap((ip) => [`reserve:ip:${ip}`, `lookup:ip:${ip}`]), 'lookup:ip:unknown']
+  const keys = [...usedIps.flatMap((ip) => [`reserve:ip:${ip}`, `lookup:ip:${ip}`, `proof:ip:${ip}`]), 'lookup:ip:unknown']
   if (keys.length) await sql`delete from rate_limits where key = any(${keys})`
   await sql.end()
 })
@@ -205,28 +205,29 @@ describe('proof_precheck', () => {
   beforeAll(async () => {
     t = await tenant()
   })
-  const check = (phone: string, tid = t.tenantId, raffleId = t.raffleId): Promise<any> =>
-    sql`select proof_precheck(${tid}, ${raffleId}, ${phone}, ${nextIp()})`.then(() => null)
+  // Devuelve el boolean de proof_precheck (0033: true = tiene boletos reserved/in_review; false = no).
+  const check = (phone: string, tid = t.tenantId, raffleId = t.raffleId, ip = nextIp()): Promise<boolean> =>
+    sql`select proof_precheck(${tid}, ${raffleId}, ${phone}, ${ip}) as ok`.then((x) => x[0].ok as boolean)
 
-  test('con reserved o in_review → ok y no cambia boletos ni crea comprobantes', async () => {
+  test('con reserved o in_review → true y no cambia boletos ni crea comprobantes', async () => {
     const r = await reserve(t, [70, 71])
-    expect(await err(check(r.phone))).toBeNull()
+    expect(await check(r.phone)).toBe(true)
     const tk = await sql`select status from tickets where reservation_id = ${r.reservation_id}`
     expect(tk.every((x) => x.status === 'reserved')).toBe(true)
     await sql`update tickets set status = 'in_review' where reservation_id = ${r.reservation_id}`
-    expect(await err(check(r.phone))).toBeNull()
+    expect(await check(r.phone)).toBe(true)
     const [{ n }] = await sql`select count(*)::int as n from payment_proofs where raffle_id = ${t.raffleId}
       and contact_id = (select id from contacts where tenant_id = ${t.tenantId} and phone = ${r.phone})`
     expect(n).toBe(0)
   })
-  test('sin apartados, solo pagados o de otra rifa → no_reserved_tickets', async () => {
-    expect(await err(check(rndPhone()))).toMatch(/no_reserved_tickets/)
+  test('sin apartados, solo pagados o de otra rifa → false (sin excepción)', async () => {
+    expect(await check(rndPhone())).toBe(false)
     const r = await reserve(t, [72])
     await sql`update tickets set status = 'paid', paid_at = now() where reservation_id = ${r.reservation_id}`
-    expect(await err(check(r.phone))).toMatch(/no_reserved_tickets/)
+    expect(await check(r.phone)).toBe(false)
     const other = await tenant()
     const o = await reserve(other, [73])
-    expect(await err(check(o.phone))).toMatch(/no_reserved_tickets/)
+    expect(await check(o.phone)).toBe(false)
   })
   test('teléfono inválido y rifa de otro tenant', async () => {
     expect(await err(check('123'))).toMatch(/invalid_input/)
@@ -241,7 +242,36 @@ describe('proof_precheck', () => {
     expect(r.ok).toBe(5)
     expect(r.error).toMatch(/rate_limited/)
   })
-
+  test('límite proof:phone: las respuestas negativas también cuentan (5 por 10 min)', async () => {
+    const r = await untilRateLimited(5, '10 minutes', () => {
+      const phone = rndPhone()
+      return async () => {
+        expect(await check(phone)).toBe(false)
+      }
+    })
+    expect(r.ok).toBe(5)
+    expect(r.error).toMatch(/rate_limited/)
+  })
+  test('límite proof:ip: exactamente 20 por 10 min, contando las respuestas negativas (el oráculo)', async () => {
+    let limitedIp = ''
+    const r = await untilRateLimited(20, '10 minutes', () => {
+      const ip = nextIp()
+      limitedIp = ip
+      // Teléfonos distintos sin apartados: cada respuesta es false y no toca la misma cubeta de teléfono.
+      return async () => {
+        expect(await check(rndPhone(), t.tenantId, t.raffleId, ip)).toBe(false)
+      }
+    })
+    expect(r.ok).toBe(20)
+    expect(r.error).toMatch(/rate_limited/)
+    // La IP limitada no gasta la cubeta del teléfono ajeno (el límite por IP se cuenta primero).
+    const victim = (await reserve(t, [90])).phone
+    expect(await err(check(victim, t.tenantId, t.raffleId, limitedIp))).toMatch(/rate_limited/)
+    const [{ n }] = await sql`select count(*)::int as n from rate_limits where key = ${'proof:phone:' + t.tenantId + ':' + victim}`
+    expect(n).toBe(0)
+    // Otra IP sigue respondiendo.
+    expect(await check(victim)).toBe(true)
+  })
 })
 
 describe('release_expired', () => {

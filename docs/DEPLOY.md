@@ -32,9 +32,19 @@ outsider y super; los crea `npm run e2e:users`) y
 que reporta `/api/health`); no se configuran a mano.
 
 **IP del visitante** (`clientIp` en `lib/request.ts`, límites por IP): se toma el **primer** valor de
-`X-Forwarded-For` (o `X-Real-IP`). En Vercel es correcto: su borde reescribe ese header con la IP real del
-cliente. Si la app se sirviera detrás de otro proxy o expuesta directo, un visitante podría falsificar el header
-y esquivar los límites por IP: habría que tomar la IP del proxy de confianza.
+`X-Forwarded-For` (o `X-Real-IP`) y se confía en él sin más. En Vercel es correcto: su borde reescribe ese header
+con la IP real del cliente. **Es un requisito del despliegue, no un detalle**: todos los límites por IP
+(apartar, verificador, lectura pública, comprobantes) dependen de que el borde sobrescriba el header. Si la app
+se sirviera detrás de otro proxy/CDN o expuesta directo, un visitante podría falsificar el header y esquivar
+los límites por IP (o agotar los de otra IP): habría que tomar la IP del proxy de confianza antes de cambiar de
+plataforma.
+
+**Límites públicos por IP** (tabla `rate_limits`, ventana fija; ver spec §7.4): apartar 10/min; verificador y
+búsqueda de contacto 30/min; búsqueda y azar de números (`read:ip`) 120/min; sondeo del mapa de ocupados y de
+la ruleta pública (`read:poll`, **por IP y rifa**) 600/min; pre-chequeo de comprobante (`proof:ip`) 20 cada
+10 min, además de 5 cada 10 min por teléfono. El sondeo tiene más margen porque muchos espectadores comparten
+IP (CGNAT de los operadores móviles, Wi-Fi de un evento); ante un 429 el navegador espera con backoff
+exponencial y jitter y muestra "Actualizando… reintentando".
 
 **Operación** (CI, `/api/health`, monitoreo, respaldos y restauración): ver `ops/README.md`.
 
@@ -60,6 +70,17 @@ npx supabase db push --db-url "$SUPABASE_DB_URL"
 
 Aplica `supabase/migrations/0001…` en orden. Las migraciones aplicadas no se editan: cada cambio va en
 un archivo nuevo con el siguiente número.
+
+**Código y esquema van juntos.** `0028_drop_unused.sql` borra `raffles.free_redirect_whatsapp` y
+`tenants.templates`; el código anterior al Plan 5 (`main` en `3365a6c`) todavía los usa, así que **ese `main` no
+debe correr contra una BD de staging con 0028 o posterior** (guardar rifa o marca fallaría), y el código del
+Plan 5 en adelante **no debe correr contra una BD con versión anterior a 0028** (le faltan funciones y columnas;
+en la práctica, aplica todas las migraciones hasta la última antes de desplegar). Staging ya está en la última
+migración: no despliegues ahí una rama vieja; fusiona `feat/plan-5` a `main` cuanto antes.
+Excepción tolerada: el handler de `/api/proofs` funciona antes y después de `0033_proof_precheck_boolean.sql`
+(acepta el `void` anterior y el `boolean` nuevo), así que puede desplegarse antes o junto con esa migración; el
+código anterior con 0033 aplicada dejaría pasar a Storage subidas sin boletos (attach_proof las rechaza, pero
+el archivo queda huérfano), por eso no se aplica 0033 sin desplegar el código.
 
 ### 2.2 Extensiones y trabajos programados
 
@@ -246,6 +267,19 @@ Sin acceso a `/super` (p. ej. antes de crear el superadmin), el alta manual sigu
       comprobar en el verificador que el boleto aparece **PAGADO**. Después liberar el boleto de prueba
       desde *Boletos*.
 - [ ] Rechazar un comprobante de prueba con motivo y ver el motivo en el verificador.
-- [ ] Exportar CSV de una rifa grande desde *Boletos* (debe terminar en menos de 60 s).
+- [ ] Exportar CSV de una rifa grande desde *Boletos* (debe terminar en menos de 60 s; ver "Exportación y
+      `maxDuration`" abajo).
 - [ ] `select jobname, active from cron.job;` muestra `release-expired` activo.
 - [ ] Dry run de `scripts/purge-orphan-images.ts` sin imágenes en uso en la lista (antes de programar la limpieza).
+
+## 5. Límites conocidos a medir en producción
+
+### Exportación y `maxDuration` (rifas de 1 M) — **medir en Task 9**
+`app/admin/(panel)/boletos/export/route.ts` declara `maxDuration = 60`. Medido desde dev contra staging, una rifa
+de 100 000 boletos tardó p50 ≈ 6.9 s (máx. 13 s); una de 1 M vendida por completo es ≈ 10 veces eso y **puede pasar
+de 60 s**. Si Vercel corta la función, el CSV llega **truncado** (el stream se interrumpe a la mitad, sin aviso
+claro en el navegador). Antes del primer cliente con rifas de ese tamaño:
+1. Medir la exportación de una rifa de 1 M desde el despliegue de Vercel, en la misma región que Supabase.
+2. Si se acerca a 60 s: subir `maxDuration` (el plan Pro / Fluid compute admite más) o documentar el límite
+   al cliente (exportar con filtros por estado o vendedor).
+

@@ -10,7 +10,7 @@ const grid = (page: Page) => page.getByRole('grid', { name: 'Boletos' })
 const bar = (page: Page) => page.getByRole('region', { name: 'Tu selección' })
 
 test.describe('lista D001', () => {
-  test('10 recargas normales desde una IP → el mapa de ocupados responde 200 cada vez (read:ip)', async ({ browser }, info) => {
+  test('10 recargas normales desde una IP → el mapa de ocupados responde 200 cada vez (read:poll)', async ({ browser }, info) => {
     const ip = testIp('lista-recargas', info)
     const ctx = await browser.newContext({ baseURL: 'http://demo.localhost:3000', extraHTTPHeaders: { 'x-forwarded-for': ip } })
     const page = await ctx.newPage()
@@ -115,6 +115,31 @@ test.describe('lista D001', () => {
     await expect(page.getByText('Algunos números ya no están disponibles')).toBeVisible()
     await expect(cell).toHaveAttribute('aria-disabled', 'true')
     await expect(bar(page)).toHaveCount(0)
+  })
+
+  test('429 del mapa de ocupados → aviso "reintentando", espera con backoff y se recupera', async ({ page }) => {
+    await page.goto('/D001-lista')
+    await expect(grid(page).getByRole('button', { name: '00001', exact: true })).toBeVisible()
+    const times: number[] = []
+    let limited = 1
+    await page.route('**/api/raffles/*/bitmap*', async (route) => {
+      times.push(Date.now())
+      if (limited-- > 0) {
+        await route.fulfill({ status: 429, json: { error: 'rate_limited', message: 'Demasiados intentos, espera un minuto.' } })
+      } else {
+        await route.fallback()
+      }
+    })
+    const retrying = page.getByTestId('ticket-grid-retrying')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(retrying).toHaveText(/Actualizando… reintentando/)
+    // Mientras espera, volver a la pestaña no vuelve a consultar (solo el reintento programado).
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(retrying).toBeHidden({ timeout: 10_000 })
+    expect(times.length).toBeGreaterThanOrEqual(2)
+    // Primer reintento: 2.5–5 s (exponencial con jitter, base 5 s).
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(2_400)
+    await expect(grid(page).getByRole('button', { name: '00001', exact: true })).toBeVisible()
   })
 })
 

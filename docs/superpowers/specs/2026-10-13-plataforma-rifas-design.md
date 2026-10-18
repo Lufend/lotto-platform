@@ -4,6 +4,13 @@
 - **Estado:** Aprobado en conversación; pendiente revisión escrita
 - **Referencia:** [`docs/analisis-lotto-digital.md`](../../analisis-lotto-digital.md) (ingeniería inversa del sistema Lotto Digital)
 
+> **Nota (actualizado 2026-10-17):** este diseño es anterior al cambio de producto de §13 (sin mensajes de
+> WhatsApp). En el Plan 5 (`docs/superpowers/plans/2026-10-16-plan-5-endurecimiento-y-produccion.md`, migración
+> `0028_drop_unused.sql`) se quitaron la página `-gracias`, las plantillas (`tenants.templates`,
+> `lib/domain/templates.ts`), `raffles.free_redirect_whatsapp` y las claves `after_reserve` e
+> `include_previous_unpaid` de `tenants.settings`. Abajo aparecen tachadas o marcadas como retiradas; lo vigente
+> es §13 y el código. Los límites públicos vigentes están en §7.4.
+
 ---
 
 ## 1. Objetivo y contexto
@@ -81,7 +88,7 @@ lotto-platform/
 │  │  ├─ pagos/page.tsx              /pagos
 │  │  ├─ ruleta/page.tsx
 │  │  ├─ cerrado/ agotados/ aviso-privacidad/
-│  │  └─ [slug]/page.tsx             /{rifa}-lista|-verificador|-boleto|-gracias
+│  │  └─ [slug]/page.tsx             /{rifa}-lista|-verificador|-boleto (`-gracias` retirada, §13)
 │  ├─ admin/               panel del cliente (requiere sesión)
 │  ├─ super/               superadmin
 │  └─ api/                 upload-proof, domains, export-csv
@@ -90,7 +97,6 @@ lotto-platform/
 │  │  ├─ pricing.ts        precio por paquetes
 │  │  ├─ opportunities.ts  números extra (direct/inverse/mixed)
 │  │  ├─ rotation.ts       vendedor por minuto
-│  │  ├─ templates.ts      plantillas de mensajes
 │  │  ├─ bitmap.ts         codificar/decodificar ocupados
 │  │  ├─ slugs.ts          parseo de /{rifa}-{página} y alias de origen
 │  │  └─ phone.ts          formatos y lada
@@ -133,7 +139,6 @@ Timestamps `created_at`, `updated_at` en todas.
 | privacy_notice_html | text | |
 | allowed_states | text[] | estados de MX; vacío = todos |
 | settings | jsonb | flags tipados (§3.2) |
-| templates | jsonb | `{reservation, payment_confirmed, reminder}` (§5.5) |
 | marketing | jsonb | reservado v2: pixel IDs |
 
 **tenant_domains** — `id, tenant_id, domain unique, is_primary, verified_at`.
@@ -165,7 +170,6 @@ holder_name, clabe, account, address, note, sort_order, active`.
 | opportunity_offsets | int[] | `numberOfGifts` |
 | is_sign | bool | rifa por signo zodiacal |
 | is_free | bool | boletos gratis |
-| free_redirect_whatsapp | bool | |
 | reservation_minutes | int null | null = no vence |
 | show_taken | bool | mostrar ocupados (showSelected) |
 | max_per_reservation | int | default 500 |
@@ -236,10 +240,8 @@ window_start`).
 | phone_format | `north`\|`center` | m3 | `north` |
 | show_whatsapp_in_payments | bool | m4 | true |
 | show_folio | bool | m5 | false |
-| after_reserve | `whatsapp`\|`thank_you`\|`ticket` | m10 | `whatsapp` |
 | reservation_date_timezone | text\|null | m11 | null |
 | unpaid_label | text | m12 | `NO PAGADO` |
-| include_previous_unpaid | bool | m15 | true |
 | proof_upload_enabled | bool | m18 | true |
 | hide_reservation_date_on_ticket | bool | m20 | false |
 | source_aliases_enabled | bool | m21 | false |
@@ -371,19 +373,15 @@ minuto actual (`date.getMinutes()`) en la zona del tenant. Con 0 vendedores usa
 `primary_phone`.
 
 ### 5.4 Alias de URL — `parseSlug(path)`
-`/{code}-lista`, `/{code}-verificador`, `/{code}-boleto`, `/{code}-gracias`.
+`/{code}-lista`, `/{code}-verificador`, `/{code}-boleto` (`-gracias` se retiró en el Plan 5, §13).
 Alias de origen (si `source_aliases_enabled`): primera letra del código + `t|f|n|v`
 + resto (`St245-lista` → code `S245`, source `t`), más el alias `Ss245-lista` del
 original. Búsqueda de `code` sin distinguir mayúsculas.
 
-### 5.5 Plantillas — `renderTemplate(tpl, ctx)`
-Palabras clave del original: `ENTER`, `RAFFLE`, `RESERVED`, `COMPLETENAME`,
-`CPHONE`, `PRICES`, `PAYMENTS`, `EXTRAMESSAGE`, `RESERDATE`. `RESERVED` se arma
-como en el original: folio (si `show_folio`) + signo + "N BOLETOS APARTADOS" +
-lista `*00123* (60123)` (oportunidades solo si ≤ 400 boletos) + reemplazos +
-rechazados + previos no pagados (si `include_previous_unpaid`). Salida en texto
-plano; `waLink(phone, text)` aplica `encodeURIComponent` (mejor que el `%0a` manual
-del original). Lada: `52` → `521` para WhatsApp, como el original.
+### 5.5 ~~Plantillas — `renderTemplate(tpl, ctx)`~~ (retirado)
+Retirado con el cambio de producto (§13): no se envían mensajes de WhatsApp de apartado ni de pago, así que
+ya no existen `tenants.templates`, `renderTemplate` ni la opción `include_previous_unpaid` (Plan 5,
+`0028_drop_unused.sql`).
 
 ### 5.6 Bitmap — `decodeBitmap(bytes, total)` → `Uint8Array` de estados.
 
@@ -416,7 +414,7 @@ contenido 520 px en desktop para conservar la sensación de app.
 - **ReserveModal:** teléfono → `lookup_contact` al llegar a 10 dígitos; nombre,
   apellido, estado (select de `allowed_states`), signo; muestra no pagados previos;
   botón deshabilitado mientras envía; resultado con secciones Apartados /
-  Reemplazados / Rechazados; luego `after_reserve`.
+  Reemplazados / Rechazados; luego pagar y subir comprobante en la misma pantalla (§13; `after_reserve` retirado).
 - **Verifier:** búsqueda, tarjetas de boleto con badge de estado, comentario del
   admin, **ProofUploader** (compresión, barra de progreso, reintento).
 - **TicketCard** (`-boleto`): exportable a PNG con `html-to-image`.
@@ -435,10 +433,10 @@ Pantallas:
 - **Boletos:** tabla paginada en servidor; filtros estado/vendedor/origen; acciones
   masivas; apartado manual; import/export CSV.
 - **Comprobantes:** cola con imagen (URL firmada 10 min) + boletos del contacto +
-  total esperado; Aprobar / Rechazar con motivo; botón "WhatsApp: pago confirmado".
+  total esperado; Aprobar / Rechazar con motivo (el botón "WhatsApp: pago confirmado" se retiró, §13).
 - **Participantes:** historial por teléfono; bloquear.
-- **Configuración:** marca, redes, portadas, cuentas, vendedores, flags,
-  plantillas con vista previa en vivo, FAQ, aviso de privacidad, estados.
+- **Configuración:** marca, redes, portadas, cuentas, vendedores, flags, FAQ, aviso de privacidad, estados
+  (las plantillas se retiraron, §13).
 - **Superadmin:** clientes, alta (tenant + dominio vía API de Vercel + invitación al
   admin), suspender, métricas globales.
 
@@ -463,13 +461,20 @@ escribió). Comprobantes en bucket privado, solo URLs firmadas desde el panel.
 Validación Zod en cliente y servidor; las RPC revalidan todo. HTML de premio y
 aviso de privacidad sanitizados al guardar y al renderizar.
 
-### 7.4 Rate limiting (tabla `rate_limits`, ventana fija 1 min)
+### 7.4 Rate limiting (tabla `rate_limits`, ventana fija)
 | Acción | Límite |
 |---|---|
 | `reserve_tickets` por IP | 10/min |
 | `reserve_tickets` por teléfono | 5/min |
 | `lookup_contact` / `lookup_tickets` por IP | 30/min |
-| subida de comprobante por teléfono | 5/10 min |
+| subida de comprobante por teléfono (`proof:phone`) | 5/10 min |
+| subida de comprobante por IP (`proof:ip`, pre-chequeo) | 20/10 min |
+| sondeo: bitmap y giros públicos de la ruleta, por IP y rifa (`read:poll`) | 600/min |
+| búsqueda y azar por IP (`read:ip`) | 120/min |
+
+Los límites de lectura y del pre-chequeo de comprobantes son del Plan 5 (`0026_public_limits.sql`,
+`0032_public_limits_por_rifa.sql`, `0033_proof_precheck_boolean.sql`). Ante un 429 el cliente del sondeo reintenta
+con espera exponencial y jitter y muestra "Actualizando… reintentando".
 La IP llega a las RPC desde el route handler (`x-forwarded-for` de Vercel); las
 RPC públicas se invocan solo desde route handlers con service role, no directo desde
 el navegador, para que la IP sea confiable.
@@ -500,8 +505,7 @@ Todos los mensajes al usuario en español, accionables.
 ## 9. Pruebas
 
 - **Unitarias (Vitest)** sobre `lib/domain`: precios (incl. caso S245), oportunidades
-  (tablas generadas con la función original), rotación, plantillas (snapshot del
-  mensaje completo), slugs/alias, bitmap, formatos de teléfono.
+  (tablas generadas con la función original), rotación, slugs/alias, bitmap, formatos de teléfono.
 - **Base de datos (pgTAP vía `supabase test db`)**:
   - concurrencia: 50 llamadas paralelas a `reserve_tickets` por el mismo número →
     exactamente 1 `ok`;
@@ -558,7 +562,7 @@ Todos los mensajes al usuario en español, accionables.
 
 ## 13. Cambio de producto (2026-10-15): pago por plataforma, sin mensajes de WhatsApp
 
-- Ya no se envían mensajes de WhatsApp de apartado ni de pago confirmado (se retiran plantillas `reservation`/`payment_confirmed` del panel; la opción `after_reserve` queda sin uso).
+- Ya no se envían mensajes de WhatsApp de apartado ni de pago confirmado (se retiran plantillas `reservation`/`payment_confirmed` del panel; la opción `after_reserve` queda sin uso; en el Plan 5 se quitaron del todo, junto con `-gracias`, `tenants.templates`, `free_redirect_whatsapp` e `include_previous_unpaid`).
 - Tras apartar, el cliente ve en la misma pantalla sus boletos, el total, las cuentas de pago y el formulario para subir su comprobante.
 - El equipo aprueba o **rechaza con motivo**; el motivo se muestra al cliente en el verificador con el cargador para reenviar.
 - Tras un rechazo los boletos quedan apartados **sin límite** de tiempo (solo el administrador los libera). El plazo inicial de apartado aplica mientras no exista comprobante.

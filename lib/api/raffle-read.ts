@@ -6,7 +6,8 @@ import { getTenantConfig } from '@/lib/public-data'
 import { parseDraws } from '@/lib/domain/roulette'
 import { clientIp } from '@/lib/request'
 
-// Las cuatro lecturas comparten el límite `read:ip:<ip>` (120/min, migración 0026): las RPC `*_limited`.
+// Límites (RPC `*_limited`): el sondeo (bitmap y ruleta) usa `read:poll:<ip>:<rifa>` 600/min (migración 0032);
+// búsqueda y azar, las que sirven para raspar, `read:ip:<ip>` 120/min (0026).
 
 export async function handleBitmap(req: Request, raffleId: string): Promise<Response> {
   const r = await resolveRaffle(req, raffleId)

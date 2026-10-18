@@ -4,13 +4,13 @@ import { sql } from './db'
 
 /*
  * IP de cliente propia por prueba (`x-forwarded-for`, que `clientIp` toma como IP del visitante). Sin esto
- * todas las specs comparten los cubos `*:ip:unknown` (reserve 10/min, read 120/min, lookup 30/min) y una
+ * todas las specs comparten los cubos `*:ip:unknown` (reserve 10/min, read 120/min, sondeo 600/min por rifa, lookup 30/min, proof 20/10 min) y una
  * corrida completa llega al 429 según el minuto en que caiga. La IP sale de la spec, el título, el reintento
  * y un valor aleatorio del proceso: única entre specs, entre pruebas y entre corridas seguidas.
  */
 const RUN = randomBytes(8).toString('hex')
 
-/** Llaves de límite por IP (supabase/migrations: reserve, lookup, read; proof por si se agrega). */
+/** Llaves de límite por IP (supabase/migrations: reserve, lookup, read, proof; el sondeo `read:poll:<ip>:<rifa>` aparte). */
 const IP_KEYS = ['reserve:ip:', 'lookup:ip:', 'read:ip:', 'proof:ip:']
 
 /** IP de prueba (rango privado 10/8) para `spec` y la prueba actual. */
@@ -22,7 +22,7 @@ export function testIp(spec: string, info?: Pick<TestInfo, 'titlePath' | 'retry'
 
 /** Borra los contadores de límite de esa IP (también los purga el job diario). */
 export async function clearIpLimits(ip: string): Promise<void> {
-  await sql`delete from rate_limits where key = any(${IP_KEYS.map((p) => p + ip)})`
+  await sql`delete from rate_limits where key = any(${IP_KEYS.map((p) => p + ip)}) or key like ${'read:poll:' + ip + ':%'}`
 }
 
 /**

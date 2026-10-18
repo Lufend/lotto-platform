@@ -21,6 +21,8 @@ type Props = {
   bits: Uint8Array | null
   selected: ReadonlySet<number>
   stale: boolean
+  /** La API respondió 429 y se reintenta con espera (useTakenBitmap): aviso discreto en vez de quedarse vieja. */
+  retrying?: boolean
   onRefresh: () => void
   onToggle: (n: number) => void
 }
@@ -32,7 +34,7 @@ type Props = {
  * gris oscuro (deshabilitado), seleccionado color de marca. Rifas de más de 100 000 boletos (o libres, si se
  * ocultan los ocupados) se muestran por bloques de 100 000 con un selector sobre la cuadrícula.
  */
-export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected, stale, onRefresh, onToggle }: Props) {
+export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected, stale, retrying = false, onRefresh, onToggle }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
 
@@ -91,6 +93,11 @@ export function TicketGrid({ total, startFrom, digits, showTaken, bits, selected
         >
           Lista desactualizada — toca para recargar
         </button>
+      ) : null}
+      {retrying ? (
+        <p role="status" data-testid="ticket-grid-retrying" className="text-center text-xs text-neutral-600">
+          Actualizando… reintentando en unos segundos
+        </p>
       ) : null}
       {bits && blocks > 1 ? (
         <div className="flex items-center gap-2" data-testid="ticket-grid-blocks">

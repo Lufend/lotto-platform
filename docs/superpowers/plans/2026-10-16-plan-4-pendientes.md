@@ -24,17 +24,19 @@ Migraciones aplicadas en staging: `0022_roulette_winners`, `0023_roulette_fixes`
 
 ### Antes del primer cliente real (Plan 5 Task 9)
 - ~~Agregar también la variante `www.` del dominio en Vercel~~ (Plan 5 Task 7b: se agrega sola para dominios raíz).
-- Registrar `https://<dominio>/admin/aceptar` en Redirect URLs de Supabase por cada cliente.
+- Registrar `https://<dominio>/admin/aceptar` en Redirect URLs de Supabase por cada cliente. (Sigue pendiente: paso [USUARIO] documentado en `docs/DEPLOY.md` §2.4.)
 
 ### Plan 5 — pruebas (Task 4)
-- Datos de demo compartidos entre specs: carrera de la ruleta con boletos pagados de otras specs; `admin-settings` lee `brand_color`/`invert_color` antes del candado `demo-theme`; fixture DMULTI vivo durante toda la corrida; cliente `postgres` al cargar el módulo en `home.spec`.
-- Aserciones condicionales del titular al girar; prueba del giro con animación (solo se prueba con movimiento reducido).
-- Recorrido completo inserta la membresía por SQL (no por `super_add_member`/UI).
-- Ayudantes e2e duplicados (sql/servicio); prueba "activo" de suspensión no demuestra que escribir funcione; pruebas de ruleta para superadmin y de otro cliente; `verifyDomain`/`setPrimaryDomain` sin pruebas.
+> Resuelto en Plan 5 Task 4 (detalle en su reporte). Única salvedad: el giro con animación corre (sin movimiento
+> reducido) pero no se afirma que la animación ocurra.
+- ~~Datos de demo compartidos entre specs: carrera de la ruleta con boletos pagados de otras specs; `admin-settings` lee `brand_color`/`invert_color` antes del candado `demo-theme`; fixture DMULTI vivo durante toda la corrida; cliente `postgres` al cargar el módulo en `home.spec`.~~
+- ~~Aserciones condicionales del titular al girar; prueba del giro con animación (solo se prueba con movimiento reducido).~~
+- ~~Recorrido completo inserta la membresía por SQL (no por `super_add_member`/UI).~~
+- ~~Ayudantes e2e duplicados (sql/servicio); prueba "activo" de suspensión no demuestra que escribir funcione; pruebas de ruleta para superadmin y de otro cliente; `verifyDomain`/`setPrimaryDomain` sin pruebas.~~
 
 ### Plan 5 — API y rutas
-- `GET /api/raffles/[id]/roulette` sin caché ni límite por IP (Task 1).
-- En el dominio de plataforma, rutas con punto (`/x.png`) responden 200 "no encontrado" (Task 3).
+- ~~`GET /api/raffles/[id]/roulette` sin caché ni límite por IP (Task 1).~~ Resuelto: límite en `0026_public_limits.sql`; desde la revisión final, cubeta de sondeo por IP y rifa (600/min, `0032_public_limits_por_rifa.sql`) con reintento exponencial y jitter en el cliente.
+- ~~En el dominio de plataforma, rutas con punto (`/x.png`) responden 200 "no encontrado" (Task 3).~~ Resuelto en Task 3: 404 real salvo `PUBLIC_FILES`; `/_vercel/*` (Analytics) queda fuera del matcher del proxy (revisión final).
 - Páginas del panel de un cliente recién suspendido fallan durante la ventana de 60 s.
 
 ### Plan 5 — pulido (Task 7)

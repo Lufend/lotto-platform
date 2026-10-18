@@ -78,7 +78,7 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sho
     },
     [flash, startFrom],
   )
-  const { bits, stale, refresh } = useTakenBitmap(raffle.id, sign, onBits)
+  const { bits, stale, retrying, refresh } = useTakenBitmap(raffle.id, sign, onBits)
 
   const onToggle = useCallback(
     (n: number) => {
@@ -169,6 +169,7 @@ export function TicketPicker({ raffle, packages, showOpportunitiesInMachine, sho
         bits={bits}
         selected={selectedSet}
         stale={stale}
+        retrying={retrying}
         onRefresh={refresh}
         onToggle={onToggle}
       />

@@ -93,6 +93,21 @@ test('el matcher cubre todo salvo estáticos de Next y favicon', () => {
   expect(m('/favicon.ico.php')).toBe(true)
 })
 
+test('el matcher excluye /_vercel/ (Analytics y Speed Insights llegan a Vercel también en la plataforma)', async () => {
+  const m = (url: string) => unstable_doesMiddlewareMatch({ config, url })
+  expect(m('/_vercel/insights/script.js')).toBe(false)
+  expect(m('/_vercel/insights/view')).toBe(false)
+  expect(m('/_vercel/speed-insights/script.js')).toBe(false)
+  expect(m('/_vercel/speed-insights/vitals')).toBe(false)
+  // Solo el prefijo exacto: rutas parecidas siguen pasando por el proxy.
+  expect(m('/_vercel')).toBe(true)
+  expect(m('/_vercelx/insights')).toBe(true)
+  expect(m('/x/_vercel/insights')).toBe(true)
+  // Sin la exclusión, la plataforma los reescribiría a 404 (rutas desconocidas): sigue así si se llamara al proxy.
+  const res = await proxy(req('http://panel.localhost:3000/_vercel/insights/view'))
+  expect(res.headers.get('x-middleware-rewrite')).toBeTruthy()
+})
+
 describe('panel /admin', () => {
   beforeEach(() => resolveTenant.mockResolvedValue({ id: REAL, status: 'active' }))
 
