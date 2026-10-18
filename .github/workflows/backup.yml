@@ -1,4 +1,5 @@
 # Respaldo lógico opcional (ops/README.md §4.2). Alternativa/complemento a PITR de Supabase Pro.
+# Opt-in [USUARIO]: lee producción (solo lectura); no se corre ni se programa sin aprobación explícita del dueño.
 # Desactivado por defecto: solo manual hasta que se descomente `schedule`. Requiere los secretos
 # BACKUP_DB_URL (pooler de sesión del proyecto a respaldar) y BACKUP_PASSPHRASE (cifrado simétrico).
 # El dump contiene datos personales: se cifra con GPG (AES256) ANTES de subirlo como artefacto privado.

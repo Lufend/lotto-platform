@@ -28,7 +28,7 @@ Solo para desarrollo y pruebas (no van en Vercel): `SUPABASE_DB_URL` (pooler de 
 seed y pruebas de BD), `E2E_*_EMAIL` / `E2E_*_PASSWORD` (usuarios de Playwright: admin, seller,
 outsider y super; los crea `npm run e2e:users`) y
 `DOTENV_CONFIG_PATH` (lo fija `npm run test:db`). `NODE_ENV` lo define Vercel (`production`), igual que
-`VERCEL=1` (activa Vercel Analytics / Speed Insights, `lib/monitoring.ts`) y `VERCEL_GIT_COMMIT_SHA` (versión
+`VERCEL_ENV` (`production` activa Vercel Analytics / Speed Insights, `lib/monitoring.ts`; Preview no) y `VERCEL_GIT_COMMIT_SHA` (versión
 que reporta `/api/health`); no se configuran a mano.
 
 **IP del visitante** (`clientIp` en `lib/request.ts`, límites por IP): se toma el **primer** valor de

@@ -10,7 +10,7 @@ marcados **[USUARIO]** tienen efectos externos (GitHub, Vercel, Supabase) y los 
 | --- | --- | --- | --- | --- |
 | **CI** | `.github/workflows/ci.yml` | Cada PR y cada push a `main` | `npm ci`, `npm run lint`, `npx tsc --noEmit`, `npm run test:unit`, `npm run build` | Ninguno |
 | **Staging** | `.github/workflows/staging.yml` | Solo manual (*Actions → Staging → Run workflow*, opción `all` / `db` / `e2e`) | `npm run test:db` y después `npm run e2e` contra la BD de **staging** | Ver tabla de abajo |
-| **Backup** | `.github/workflows/backup.yml` | Solo manual (el `schedule` está comentado) | `pg_dump` cifrado como artefacto privado (§4.2) | `BACKUP_DB_URL`, `BACKUP_PASSPHRASE` |
+| **Backup** | `.github/workflows/backup.yml` | Solo manual (el `schedule` está comentado); **opcional, decisión [USUARIO]** (§4.2) | `pg_dump` cifrado como artefacto privado | `BACKUP_DB_URL`, `BACKUP_PASSPHRASE` |
 
 Notas:
 
@@ -26,10 +26,15 @@ Notas:
 - **e2e en el runner:** levanta `next dev` (como en local), resuelve `*.localhost` (fija `demo.localhost` y
   `panel.localhost` en `/etc/hosts` y comprueba un `e2e-<n>.localhost` aleatorio), instala Chromium y corre
   `npm run e2e:users` (idempotente; usa las contraseñas de los secretos). Con `CI` Playwright reintenta 2
-  veces y sube `test-results/` como artefacto si falla. La medición de rendimiento (`perf.spec.ts`) en un
-  runner compartido puede salir más lenta que en local.
-- Los secretos se pasan como variables de entorno; GitHub los enmascara en los logs y los workflows solo
-  comprueban que existan (nunca los imprimen).
+  veces. La medición de rendimiento (`perf.spec.ts`) en un runner compartido puede salir más lenta que en local.
+- **Sin trazas ni artefactos de e2e.** Con `CI`, `playwright.config.ts` desactiva las trazas (graban lo
+  tecleado —contraseñas E2E—, cookies y tokens de sesión) y el workflow **no** sube `test-results/` ni
+  `e2e/.auth/` (estado de sesión): los artefactos de Actions los descarga cualquiera con lectura del repo y
+  GitHub solo enmascara secretos en los logs. El diagnóstico de un fallo va en el log (reporter `list`); para
+  depurar con trazas, reproducir en local. El único artefacto de los workflows es el respaldo cifrado (§4.2).
+- Los secretos se pasan como variables de entorno **solo a los pasos que los usan** (no a `npm ci` ni a la
+  instalación de Chromium); GitHub los enmascara en los logs y los workflows solo comprueban que existan
+  (nunca los imprimen).
 
 ### 1.1 Secretos del repositorio — **[USUARIO]**
 
@@ -71,9 +76,13 @@ Comprobar a mano: `curl -i https://<PLATFORM_DOMAIN>/api/health`.
 ### 3.1 Vercel Web Analytics y Speed Insights
 
 `@vercel/analytics` y `@vercel/speed-insights` se montan en `app/layout.tsx` (`components/shared/monitoring.tsx`)
-**solo en builds de producción en Vercel** (`NODE_ENV=production` y `VERCEL=1`); en desarrollo, e2e y
-`next start` local no se cargan. Sin PII: antes de enviar, la URL se reduce a origen + ruta (se quitan la
-query —búsquedas por teléfono o nombre en el panel, `next=`, tokens— y el hash).
+**solo en el despliegue de producción de Vercel** (`VERCEL_ENV=production`); en Preview, desarrollo, e2e y
+`next start` local no se cargan. Sin PII (`lib/monitoring.ts`, `beforeSend` de ambos):
+
+- Los eventos del panel (`/admin/**`, que incluye `/admin/participantes/<teléfono>`) y de `/super/**` **no se
+  envían**.
+- Del sitio público solo llega origen + ruta: se quitan la query (`next=`, `?n=`, tokens) y el hash, y cualquier
+  serie de 7 o más dígitos en la ruta se reemplaza por `[n]`.
 
 Los scripts y los envíos van a `/_vercel/insights/*` y `/_vercel/speed-insights/*` del mismo dominio, que la
 CSP ya permite (`'self'`); `va.vercel-scripts.com` sigue permitido para los scripts de depuración.
@@ -112,7 +121,11 @@ requiere, respaldarlos aparte con la API S3 de Supabase Storage (p. ej. `rclone 
    como mínimo. Permite volver a cualquier segundo dentro de la ventana.
 3. Anotar en el gestor de contraseñas el ref del proyecto y quién puede restaurar.
 
-### 4.2 Alternativa o complemento: `pg_dump` programado (opcional)
+### 4.2 Alternativa o complemento: `pg_dump` programado (opcional, decisión [USUARIO])
+
+> **Requiere aprobación explícita del dueño.** Lee la BD de **producción** (solo lectura) de forma recurrente:
+> es una excepción permanente a la regla de "nada corre contra producción". No se activa ni se corre sin que
+> el usuario lo decida.
 
 `.github/workflows/backup.yml`: `pg_dump` 17 (misma versión mayor del servidor) de `public` + `auth`,
 `--no-owner --no-privileges`, formato custom, **cifrado con GPG AES256** antes de salir del runner y subido como
@@ -133,15 +146,27 @@ Requisitos: Docker. Se usa la imagen `postgres:17` también como cliente (`pg_du
 del servidor de Supabase; un `pg_dump` más viejo que el servidor falla).
 
 ```bash
-# 0. Carpeta temporal privada y URL de la BD de origen (pooler de sesión), sin imprimirla.
+# 0. Carpeta temporal privada y SOLO la URL de la BD de origen (pooler de sesión), sin imprimirla.
 DRILL=$(mktemp -d); chmod 700 "$DRILL"
-set -a; source .env.test; set +a          # SUPABASE_DB_URL de staging
+export SUPABASE_DB_URL="$(set -a; . ./.env.test; printf %s "$SUPABASE_DB_URL")"   # staging; subshell: no exporta el resto
+cat > "$DRILL/counts.sql" <<'SQL'
+select 'tenants', count(*) from public.tenants union all
+select 'tenant_domains', count(*) from public.tenant_domains union all
+select 'raffles', count(*) from public.raffles union all
+select 'tickets', count(*) from public.tickets union all
+select 'reservations', count(*) from public.reservations union all
+select 'payment_proofs', count(*) from public.payment_proofs union all
+select 'contacts', count(*) from public.contacts union all
+select 'roulette_draws', count(*) from public.roulette_draws union all
+select 'auth.users', count(*) from auth.users
+order by 1;
+SQL
 
 # 1. Volcado (solo lectura): public + auth, sin dueños ni permisos.
 docker run --rm -e SUPABASE_DB_URL -v "$DRILL":/dump postgres:17 sh -c \
   'pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges --schema=public --schema=auth --format=custom --file=/dump/db.dump'
 
-# 2. Conteos de referencia en el origen (consulta de §4.5 en $DRILL/counts.sql).
+# 2. Conteos de referencia en el origen.
 docker run --rm -e SUPABASE_DB_URL -v "$DRILL":/dump postgres:17 sh -c \
   'psql "$SUPABASE_DB_URL" -At -F" " -f /dump/counts.sql' > "$DRILL/origen.txt"
 
@@ -171,6 +196,7 @@ docker exec restore-drill dropdb -U postgres drill
 docker rm -f restore-drill
 docker run --rm -v "$DRILL":/dump postgres:17 sh -c 'rm -f /dump/*'   # archivos creados por root del contenedor
 rm -rf "$DRILL"
+unset SUPABASE_DB_URL
 ```
 
 **Resultado del ensayo (staging, 2026-10-17):** servidor y `pg_dump` 17.11; volcado de `public` + `auth`
@@ -185,8 +211,10 @@ Límites conocidos del ensayo:
   migraciones), `vault` ni los esquemas internos de Supabase (`realtime`, `supabase_functions`…).
 - En Postgres "pelado" faltan `pg_cron`, `pg_net` y los roles internos de Supabase; el ensayo valida que el
   dump es completo y consistente, no el arranque de la app sobre esa BD.
-- Repetirlo después de cambios grandes de esquema y al menos una vez por trimestre contra producción
-  (volcado de solo lectura → Postgres local), anotando aquí fecha y conteos.
+- Repetirlo contra staging después de cambios grandes de esquema, anotando aquí fecha y conteos.
+- **Ensayo con producción (opcional, decisión [USUARIO]):** repetirlo trimestralmente con un volcado de
+  solo lectura de producción → Postgres local da más confianza, pero lee producción y baja sus datos
+  personales a una máquina: solo con aprobación explícita del dueño en cada ocasión.
 
 ### 4.4 Restaurar producción ante un incidente — **[USUARIO]**
 

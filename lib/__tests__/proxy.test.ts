@@ -380,6 +380,20 @@ describe('chequeo de salud /api/health', () => {
     },
   )
 
+  test('x-tenant-id / x-admin-path / x-super-path falsificados se eliminan', async () => {
+    for (const origin of ['http://panel.localhost:3000', 'http://demo.localhost:3000']) {
+      const res = await proxy(
+        new NextRequest(`${origin}/api/health`, {
+          headers: { 'x-tenant-id': SPOOF, 'x-admin-path': '/admin/x', 'x-super-path': '/super/x', 'user-agent': 'monitor' },
+        }),
+      )
+      expect(forwarded(res, 'x-tenant-id')).toBeNull()
+      expect(forwarded(res, 'x-admin-path')).toBeNull()
+      expect(forwarded(res, 'x-super-path')).toBeNull()
+      expect(forwarded(res, 'user-agent')).toBe('monitor')
+    }
+  })
+
   test('solo la ruta exacta: /api/health/x en la plataforma sigue siendo 404', async () => {
     const res = await proxy(req('http://panel.localhost:3000/api/health/x'))
     expect(new URL(res.headers.get('x-middleware-rewrite')!).pathname).toBe('/no-encontrado/404')

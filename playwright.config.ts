@@ -17,7 +17,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://demo.localhost:3000',
-    trace: 'on-first-retry',
+    // En CI sin trazas: graban lo tecleado (contraseñas E2E), cookies y tokens de sesión (ops/README.md §1).
+    trace: process.env.CI ? 'off' : 'on-first-retry',
   },
   projects: [
     // Inicia sesión una vez por rol del panel y guarda storageState en e2e/.auth/ (ver admin-helpers.ts).

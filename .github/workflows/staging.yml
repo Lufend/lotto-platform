@@ -19,11 +19,8 @@ concurrency:
   group: staging-db
   cancel-in-progress: false
 
+# Los secretos van solo en los pasos que los usan (no en `npm ci` ni en la instalación de Chromium).
 env:
-  SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
-  SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
-  SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
-  SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
   NEXT_TELEMETRY_DISABLED: '1'
 
 jobs:
@@ -38,13 +35,24 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Sin secretos en el entorno (scripts de instalación de dependencias).
       - run: npm ci
       - name: Secretos presentes (sin imprimirlos)
+        env:
+          SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
         run: |
           for v in SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL; do
             [ -n "${!v}" ] || { echo "::error::Falta el secreto de $v (ops/README.md)"; exit 1; }
           done
       - run: npm run test:db
+        env:
+          SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
 
   e2e:
     name: e2e (staging)
@@ -54,25 +62,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
       PLATFORM_DOMAIN: panel.localhost
-      E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
-      E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
-      E2E_SELLER_EMAIL: ${{ secrets.E2E_SELLER_EMAIL }}
-      E2E_SELLER_PASSWORD: ${{ secrets.E2E_SELLER_PASSWORD }}
-      E2E_OUTSIDER_EMAIL: ${{ secrets.E2E_OUTSIDER_EMAIL }}
-      E2E_OUTSIDER_PASSWORD: ${{ secrets.E2E_OUTSIDER_PASSWORD }}
-      E2E_SUPER_EMAIL: ${{ secrets.E2E_SUPER_EMAIL }}
-      E2E_SUPER_PASSWORD: ${{ secrets.E2E_SUPER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      # Sin secretos en el entorno (scripts de instalación de dependencias).
       - run: npm ci
       - name: Secretos presentes (sin imprimirlos)
+        env:
+          SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          E2E_SELLER_EMAIL: ${{ secrets.E2E_SELLER_EMAIL }}
+          E2E_SELLER_PASSWORD: ${{ secrets.E2E_SELLER_PASSWORD }}
+          E2E_OUTSIDER_EMAIL: ${{ secrets.E2E_OUTSIDER_EMAIL }}
+          E2E_OUTSIDER_PASSWORD: ${{ secrets.E2E_OUTSIDER_PASSWORD }}
+          E2E_SUPER_EMAIL: ${{ secrets.E2E_SUPER_EMAIL }}
+          E2E_SUPER_PASSWORD: ${{ secrets.E2E_SUPER_PASSWORD }}
         run: |
           for v in SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL \
                    E2E_ADMIN_EMAIL E2E_ADMIN_PASSWORD E2E_SELLER_EMAIL E2E_SELLER_PASSWORD \
@@ -89,10 +103,36 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Usuarios E2E del panel (idempotente)
         run: npm run e2e:users
+        env:
+          SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          E2E_SELLER_EMAIL: ${{ secrets.E2E_SELLER_EMAIL }}
+          E2E_SELLER_PASSWORD: ${{ secrets.E2E_SELLER_PASSWORD }}
+          E2E_OUTSIDER_EMAIL: ${{ secrets.E2E_OUTSIDER_EMAIL }}
+          E2E_OUTSIDER_PASSWORD: ${{ secrets.E2E_OUTSIDER_PASSWORD }}
+          E2E_SUPER_EMAIL: ${{ secrets.E2E_SUPER_EMAIL }}
+          E2E_SUPER_PASSWORD: ${{ secrets.E2E_SUPER_PASSWORD }}
+      # Trazas desactivadas con CI (playwright.config.ts). Sin artefactos: test-results/ (contexto de error,
+      # capturas) puede contener datos de staging o credenciales; el diagnóstico va en el log (reporter `list`).
       - run: npm run e2e
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-traces
-          path: test-results/
-          retention-days: 7
+        env:
+          SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          E2E_SELLER_EMAIL: ${{ secrets.E2E_SELLER_EMAIL }}
+          E2E_SELLER_PASSWORD: ${{ secrets.E2E_SELLER_PASSWORD }}
+          E2E_OUTSIDER_EMAIL: ${{ secrets.E2E_OUTSIDER_EMAIL }}
+          E2E_OUTSIDER_PASSWORD: ${{ secrets.E2E_OUTSIDER_PASSWORD }}
+          E2E_SUPER_EMAIL: ${{ secrets.E2E_SUPER_EMAIL }}
+          E2E_SUPER_PASSWORD: ${{ secrets.E2E_SUPER_PASSWORD }}
