@@ -43,6 +43,7 @@ next-env.d.ts
 .env.test
 .env*.local
 !.env.example
+!.env.production.example
 supabase/.temp/
 
 # playwright

@@ -4,6 +4,10 @@ Guía para publicar la plataforma de rifas (Next.js 16 en Vercel + Supabase). Si
 termina con la lista de verificación manual del final. **Nunca** copies valores de secretos en
 documentos, tickets ni chats.
 
+**Primera salida a producción:** sigue la bitácora `docs/GO-LIVE.md` (lista ordenada con los pasos del
+usuario, los comandos de verificación `npm run prod:preflight` / `prod:superadmin` y la reversión); esta guía
+es la referencia de cada ajuste.
+
 ## 1. Variables de entorno en Vercel
 
 Configúralas en *Project → Settings → Environment Variables* (entorno **Production**; repite en
@@ -195,7 +199,8 @@ dominios de cliente, `/super` responde 404.
 
 Agrega `PLATFORM_DOMAIN` en *Project → Settings → Domains* de Vercel como cualquier otro dominio.
 El superadmin es una membresía global (`members.role = 'superadmin'` con `tenant_id` nulo). El primero
-se crea por SQL, con un usuario que ya existe en Supabase Auth:
+se crea con `npm run prod:superadmin -- --email <correo>` (invita al correo o da la membresía a una cuenta
+existente; ver `docs/GO-LIVE.md` Fase 5). Alternativa manual por SQL, con un usuario que ya existe en Supabase Auth:
 
 ```sql
 insert into members (user_id, tenant_id, role)

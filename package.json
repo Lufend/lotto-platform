@@ -12,7 +12,10 @@
     "db:push": "npx supabase db push --db-url \"$SUPABASE_DB_URL\"",
     "e2e": "playwright test",
     "db:seed": "tsx scripts/apply-seed.ts",
-    "e2e:users": "tsx scripts/create-e2e-users.ts"
+    "e2e:users": "tsx scripts/create-e2e-users.ts",
+    "prod:preflight": "tsx scripts/prod-preflight.ts",
+    "prod:superadmin": "tsx scripts/create-superadmin.ts",
+    "audit:prod": "npm audit --omit=dev"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

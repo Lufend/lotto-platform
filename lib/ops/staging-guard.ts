@@ -43,3 +43,25 @@ export function assertStaging(dbUrl: string, apiUrl: string | undefined, argv: r
     )
   }
 }
+
+/**
+ * Guarda inversa para las herramientas de producción (`prod:preflight`, `prod:superadmin`): lanza si el destino
+ * es el proyecto de STAGING, si no se reconoce ningún proyecto de Supabase o si `dbUrl` y `apiUrl` (los que se
+ * den) apuntan a proyectos distintos. `allowStaging` (bandera `--allow-staging`, solo para probar las
+ * herramientas) omite únicamente la comparación con staging; la coherencia entre URLs se exige siempre.
+ * Nunca incluye la URL ni el ref en el mensaje.
+ */
+export function assertNotStaging(target: { dbUrl?: string; apiUrl?: string; allowStaging?: boolean }): void {
+  const refs: (string | null)[] = []
+  if (target.dbUrl !== undefined) refs.push(dbUrlRef(target.dbUrl))
+  if (target.apiUrl !== undefined) refs.push(apiUrlRef(target.apiUrl))
+  if (refs.length === 0 || refs.some((r) => r === null)) {
+    throw new Error('No se reconoce el proyecto de Supabase del destino (URL de BD o SUPABASE_URL): no se ejecuta.')
+  }
+  if (new Set(refs).size > 1) {
+    throw new Error('La URL de la BD y SUPABASE_URL apuntan a proyectos distintos: no se ejecuta.')
+  }
+  if (refs[0] === STAGING_REF && !target.allowStaging) {
+    throw new Error('El destino es el proyecto de STAGING, no producción: no se ejecuta (--allow-staging solo para pruebas).')
+  }
+}
