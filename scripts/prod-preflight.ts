@@ -4,7 +4,7 @@
  *   npm run prod:preflight            # antes de aplicar las migraciones
  *   npm run prod:preflight -- --post  # después de `npm run db:push`
  *
- * Lee PROD_DB_URL (y SUPABASE_URL, si está, para comprobar que es el mismo proyecto) de `.env.production.local`
+ * Lee PROD_DB_URL (y SUPABASE_URL, si está, para comprobar que es el mismo proyecto) de `.env.prod-ops`
  * (no versionado; las variables ya definidas en el entorno tienen prioridad). Nunca imprime la URL ni secretos.
  * Se niega a correr contra el proyecto de staging (lib/ops/staging-guard.ts); `--allow-staging` lo permite solo
  * para probar la herramienta. Todo corre en una transacción `begin read only` que se deshace al final.
@@ -19,7 +19,7 @@ import { expectedCronJobs, formatReport, migrationVersions, postChecks, preCheck
 
 const ROOT = path.resolve(__dirname, '..')
 const MIGRATIONS = path.join(ROOT, 'supabase', 'migrations')
-config({ path: path.join(ROOT, '.env.production.local'), quiet: true })
+config({ path: path.join(ROOT, '.env.prod-ops'), quiet: true })
 
 const KNOWN = new Set(['--post', '--allow-staging'])
 
@@ -47,7 +47,7 @@ async function main(): Promise<number> {
   const mode = args.includes('--post') ? 'post' : 'pre'
   const url = process.env.PROD_DB_URL
   if (!url) {
-    console.error('Falta PROD_DB_URL (en .env.production.local; ver .env.production.example).')
+    console.error('Falta PROD_DB_URL (en .env.prod-ops; ver .env.prod-ops.example).')
     return 2
   }
   try {

@@ -68,7 +68,7 @@ la URL en `lib/security-headers.ts`). Cualquier script, iframe o servicio extern
 ### 2.1 Migraciones
 
 ```bash
-set -a; source .env.production.local; set +a   # archivo local con SUPABASE_DB_URL de producción (no se versiona)
+set -a; source .env.prod-ops; set +a   # archivo local con SUPABASE_DB_URL de producción (no se versiona)
 npx supabase db push --db-url "$SUPABASE_DB_URL"
 ```
 
@@ -126,9 +126,9 @@ bloquea con `storage.protect_delete`): lo hace `scripts/purge-orphan-images.ts` 
 
 ```bash
 # Revisar primero (dry run, no borra nada):
-DOTENV_CONFIG_PATH=.env.production.local npx tsx scripts/purge-orphan-images.ts
+DOTENV_CONFIG_PATH=.env.prod-ops npx tsx scripts/purge-orphan-images.ts
 # Borrar (opcional: --tenant <uuid> para un solo cliente, --limit <n> por corrida, máximo 10 000):
-DOTENV_CONFIG_PATH=.env.production.local npx tsx scripts/purge-orphan-images.ts --apply
+DOTENV_CONFIG_PATH=.env.prod-ops npx tsx scripts/purge-orphan-images.ts --apply
 ```
 
 Programación diaria (no se activa sola; decide tú dónde corre): por ejemplo un workflow de GitHub Actions

@@ -7,9 +7,9 @@ y anótalo en *Incidencias* antes de seguir.
 
 - **[USUARIO]**: lo hace el dueño del proyecto (cuentas, pagos, DNS, paneles de Supabase/Vercel/GitHub).
 - **[AGENTE]**: comando del repositorio; lo corre el agente (o el usuario) en la máquina que tiene
-  `.env.production.local`. Todos los comandos de verificación son **de solo lectura**, salvo `db:push` y
+  `.env.prod-ops`. Todos los comandos de verificación son **de solo lectura**, salvo `db:push` y
   `prod:superadmin`, que escriben a propósito.
-- **Nunca** pegues valores de `.env.production.local` (URLs de conexión, claves, contraseñas) en esta bitácora,
+- **Nunca** pegues valores de `.env.prod-ops` (URLs de conexión, claves, contraseñas) en esta bitácora,
   tickets, chats ni commits. Aquí solo se anotan resultados.
 
 > Las rutas de clic corresponden a los paneles de Supabase y Vercel a la fecha de esta bitácora; si un menú
@@ -20,7 +20,7 @@ y anótalo en *Incidencias* antes de seguir.
 ## Fase 0 — Preparación en el repositorio (hecha)
 
 - [x] Herramientas: `npm run prod:preflight` (`scripts/prod-preflight.ts`), `npm run prod:superadmin`
-      (`scripts/create-superadmin.ts`), `.env.production.example`, `npm run audit:prod`.
+      (`scripts/create-superadmin.ts`), `.env.prod-ops.example`, `npm run audit:prod`.
 - [x] Probadas solo contra **staging** (lectura): el preflight se niega sin `--allow-staging`; con la bandera, la
       fase previa marca "public no vacío" y la posterior todo en verde salvo "existe el cliente demo" (lo esperado
       en staging). `prod:superadmin` se niega con staging sin `--allow-staging` y con un superadmin existente sin
@@ -48,15 +48,15 @@ y anótalo en *Incidencias* antes de seguir.
   - [ ] **pgcrypto**: debe aparecer habilitada en el esquema `extensions` (viene así por defecto).
   - [ ] **unaccent**: **déjala deshabilitada** (0031 la crea en `extensions`). Si ya está habilitada en otro
         esquema (p. ej. `public`), 0031 fallaría: el preflight lo marca.
-- [ ] Crea en tu máquina `.env.production.local` (copia de `.env.production.example`; ya está en `.gitignore`) con:
+- [ ] Crea en tu máquina `.env.prod-ops` (copia de `.env.prod-ops.example`; ya está en `.gitignore`) con:
   - `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (*Project Settings → API Keys / Data API*).
   - `PROD_DB_URL` y `SUPABASE_DB_URL` con el mismo valor: botón *Connect* (arriba) → *Session pooler* (puerto
     5432), con la contraseña de BD.
   - `PLATFORM_DOMAIN`: dominio de la plataforma sin `https://` (p. ej. `plataforma.mx`).
 
-  > **Cuidado:** Next.js carga `.env.production.local` en `next build` y `next start`. Mientras exista el archivo,
-  > **no** corras `npm run build`, `npm start` ni pruebas e2e contra `next start` en esa máquina (apuntarían a
-  > producción). `npm run dev`, `test:unit` y `test:db` no lo leen. Bórralo al terminar (Fase 9).
+  > **Por qué este nombre:** Next.js carga solo `.env`, `.env.local` y `.env.<entorno>[.local]`; `.env.prod-ops`
+  > no encaja en ese patrón, así que ningún `next dev`/`build`/`start` local puede apuntar a producción por
+  > accidente. Solo lo leen las herramientas de esta bitácora.
 
 **Registro:** fecha ____ · quién ____ · región ____ · resultado ____
 
@@ -78,7 +78,7 @@ y anótalo en *Incidencias* antes de seguir.
 - [ ] **Migraciones 0001…última** (sin seed) — en una subshell para no dejar las variables en tu terminal:
 
   ```bash
-  ( set -a; source .env.production.local; set +a; npm run db:push )
+  ( set -a; source .env.prod-ops; set +a; npm run db:push )
   ```
 
   `db:push` = `npx supabase db push --db-url "$SUPABASE_DB_URL"`. Confirma la lista de migraciones que muestra
@@ -243,7 +243,6 @@ Con un cliente de prueba o el primer cliente, y teléfonos/correos de prueba pro
 
 ## Fase 9 — Cierre
 
-- [ ] Borrar `.env.production.local` de la máquina (los valores quedan en el gestor de contraseñas).
 - [ ] Actualizar `docs/superpowers/plans/2026-10-17-plan-5-pendientes.md`: lo resuelto y la decisión de cada
       punto restante.
 
@@ -254,7 +253,7 @@ Con un cliente de prueba o el primer cliente, y teléfonos/correos de prueba pro
 ## Reversión (rollback)
 
 - **Preflight falla (Fase 2):** no apliques nada. Corrige lo indicado (extensiones en *Database → Extensions*,
-  proyecto equivocado en `.env.production.local`) y repite.
+  proyecto equivocado en `.env.prod-ops`) y repite.
 - **`db:push` falla a la mitad:** la CLI solo registra en `schema_migrations` las migraciones que terminaron.
   Lee el error, corrige la causa (normalmente una extensión) y vuelve a correr `npm run db:push` (aplica las
   pendientes); `prod:preflight -- --post` dice cuáles faltan. Las migraciones aplicadas **no** se editan. Como

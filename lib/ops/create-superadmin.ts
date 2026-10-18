@@ -49,7 +49,7 @@ const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0
 /** Variables de entorno requeridas (sin imprimir valores). */
 export function readSuperadminEnv(env: Record<string, string | undefined>): SuperadminEnv {
   const missing = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'PLATFORM_DOMAIN'].filter((k) => !env[k])
-  if (missing.length) throw new Error(`Faltan variables: ${missing.join(', ')} (.env.production.local; ver .env.production.example).`)
+  if (missing.length) throw new Error(`Faltan variables: ${missing.join(', ')} (.env.prod-ops; ver .env.prod-ops.example).`)
   const platformDomain = env.PLATFORM_DOMAIN!.trim().toLowerCase()
   if (!HOST_RE.test(platformDomain) || platformDomain.endsWith('.localhost')) {
     throw new Error('PLATFORM_DOMAIN debe ser solo el dominio público de la plataforma (p. ej. plataforma.mx), sin https:// ni ruta.')

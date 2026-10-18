@@ -3,7 +3,7 @@
  *
  *   npm run prod:superadmin -- --email <correo> [--dry-run] [--force] [--allow-staging]
  *
- * Lee SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY y PLATFORM_DOMAIN de `.env.production.local` (no versionado; las
+ * Lee SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY y PLATFORM_DOMAIN de `.env.prod-ops` (no versionado; las
  * variables ya definidas en el entorno tienen prioridad). Se niega si el destino es staging (salvo
  * `--allow-staging`, solo para pruebas) o si ya hay un superadmin (salvo `--force`). `--dry-run` valida todo
  * (argumentos, entorno, guardas, conexión y lecturas) sin escribir ni mandar correos.
@@ -15,7 +15,7 @@ import { config } from 'dotenv'
 import { createClient } from '@supabase/supabase-js'
 import { createSuperadmin, parseSuperadminArgs, readSuperadminEnv, type SuperadminDeps } from '../lib/ops/create-superadmin'
 
-config({ path: path.resolve(__dirname, '..', '.env.production.local'), quiet: true })
+config({ path: path.resolve(__dirname, '..', '.env.prod-ops'), quiet: true })
 
 const code = (e: { code?: string; status?: number } | null | undefined) => e?.code ?? e?.status ?? 'error'
 
