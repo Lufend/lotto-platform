@@ -8,7 +8,7 @@
  * después la membresía (la página exige la membresía al definir la contraseña). Cuenta existente → solo la membresía.
  */
 import { z } from 'zod'
-import { assertNotStaging } from './staging-guard'
+import { assertProdTarget, envValue } from './staging-guard'
 import { SUPER_ACCEPT } from '../super/paths'
 
 export type SuperadminOptions = { email: string; force: boolean; allowStaging: boolean; dryRun: boolean }
@@ -42,19 +42,25 @@ export function parseSuperadminArgs(argv: readonly string[]): SuperadminOptions 
   return opts
 }
 
-export type SuperadminEnv = { supabaseUrl: string; serviceRoleKey: string; platformDomain: string }
+export type SuperadminEnv = { prodRef: string; supabaseUrl: string; serviceRoleKey: string; platformDomain: string }
 
 const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
 
-/** Variables de entorno requeridas (sin imprimir valores). */
+/** Variables de entorno requeridas (vacías = no definidas; sin imprimir valores). */
 export function readSuperadminEnv(env: Record<string, string | undefined>): SuperadminEnv {
-  const missing = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'PLATFORM_DOMAIN'].filter((k) => !env[k])
+  const names = ['PROD_REF', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'PLATFORM_DOMAIN'] as const
+  const missing = names.filter((k) => !envValue(env, k))
   if (missing.length) throw new Error(`Faltan variables: ${missing.join(', ')} (.env.prod-ops; ver .env.prod-ops.example).`)
-  const platformDomain = env.PLATFORM_DOMAIN!.trim().toLowerCase()
+  const platformDomain = envValue(env, 'PLATFORM_DOMAIN')!.toLowerCase()
   if (!HOST_RE.test(platformDomain) || platformDomain.endsWith('.localhost')) {
     throw new Error('PLATFORM_DOMAIN debe ser solo el dominio público de la plataforma (p. ej. plataforma.mx), sin https:// ni ruta.')
   }
-  return { supabaseUrl: env.SUPABASE_URL!, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY!, platformDomain }
+  return {
+    prodRef: envValue(env, 'PROD_REF')!,
+    supabaseUrl: envValue(env, 'SUPABASE_URL')!,
+    serviceRoleKey: envValue(env, 'SUPABASE_SERVICE_ROLE_KEY')!,
+    platformDomain,
+  }
 }
 
 /** Destino del enlace de invitación del superadmin. */
@@ -79,7 +85,7 @@ export type SuperadminDeps = {
  * (cuenta superadmins y busca el correo) y describe lo que haría.
  */
 export async function createSuperadmin(opts: SuperadminOptions, env: SuperadminEnv, deps: SuperadminDeps): Promise<string> {
-  assertNotStaging({ apiUrl: env.supabaseUrl, allowStaging: opts.allowStaging })
+  assertProdTarget({ prodRef: env.prodRef, apiUrl: env.supabaseUrl, allowStaging: opts.allowStaging })
   const redirectTo = superAcceptUrl(env.platformDomain)
 
   const existing = await deps.countSuperadmins()
@@ -98,6 +104,13 @@ export async function createSuperadmin(opts: SuperadminOptions, env: SuperadminE
     return 'ya existía; ahora es superadmin'
   }
   const newId = await deps.invite(opts.email, redirectTo)
-  await deps.grantSuperadmin(newId)
+  try {
+    await deps.grantSuperadmin(newId)
+  } catch (e) {
+    throw new Error(
+      `La invitación SÍ se envió a ${opts.email}, pero no se pudo dar el rol superadmin (${(e as Error).message}). ` +
+        'Vuelve a correr el mismo comando: la cuenta ya existe y solo se dará el rol (sin otro correo).',
+    )
+  }
   return `invitación enviada a ${opts.email}`
 }

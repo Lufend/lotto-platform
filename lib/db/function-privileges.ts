@@ -26,6 +26,17 @@ export const SUPER_FNS = [
   'super_get_tenant',
 ] as const
 
+/**
+ * Sobrecargas permitidas: número de firmas aceptadas por nombre de admin_* / super_* (por defecto 1). Hoy
+ * ninguna tiene sobrecargas; una nueva firma debe listarse aquí a propósito.
+ */
+export const ALLOWED_OVERLOADS: Readonly<Record<string, number>> = {}
+
+/** Nombres esperados de `list`, repetidos según `ALLOWED_OVERLOADS`, ordenados (comparación exacta con las filas). */
+export function expectedSignatures(list: readonly string[]): string[] {
+  return list.flatMap((f) => Array<string>(ALLOWED_OVERLOADS[f] ?? 1).fill(f)).sort()
+}
+
 /** Únicas funciones de `public` que `authenticated` puede ejecutar (las dos primeras las evalúan las políticas RLS). */
 export const AUTHENTICATED_ALLOW: readonly string[] = ['auth_role', 'auth_seller_id', ...ADMIN_FNS, ...SUPER_FNS]
 
@@ -49,6 +60,8 @@ export type FunctionPrivilegeProblems = {
   notExecutable: string[]
   /** super_* / is_superadmin (alguna sobrecarga) que no es security definer. */
   superNotDefiner: string[]
+  /** admin_* / super_* con más firmas de las permitidas en ALLOWED_OVERLOADS. */
+  unexpectedOverloads: string[]
 }
 
 const uniqSorted = (xs: string[]) => [...new Set(xs)].sort()
@@ -64,6 +77,9 @@ export function functionPrivilegeProblems(rows: readonly FunctionPrivilegeRow[])
     missing: required.filter((f) => !present.has(f)).sort(),
     notExecutable: uniqSorted(rows.filter((r) => required.includes(r.proname) && !r.auth).map((r) => r.proname)),
     superNotDefiner: uniqSorted(rows.filter((r) => superFns.includes(r.proname) && !r.prosecdef).map((r) => r.proname)),
+    unexpectedOverloads: required
+      .filter((f) => rows.filter((r) => r.proname === f).length > (ALLOWED_OVERLOADS[f] ?? 1))
+      .sort(),
   }
 }
 

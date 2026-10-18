@@ -3,9 +3,9 @@
  *
  *   npm run prod:superadmin -- --email <correo> [--dry-run] [--force] [--allow-staging]
  *
- * Lee SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY y PLATFORM_DOMAIN de `.env.prod-ops` (no versionado; las
- * variables ya definidas en el entorno tienen prioridad). Se niega si el destino es staging (salvo
- * `--allow-staging`, solo para pruebas) o si ya hay un superadmin (salvo `--force`). `--dry-run` valida todo
+ * Lee PROD_REF, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY y PLATFORM_DOMAIN de `.env.prod-ops` (no versionado;
+ * sus valores reemplazan a los del shell). Se niega si SUPABASE_URL no es del proyecto PROD_REF, si PROD_REF es
+ * staging (salvo `--allow-staging`, solo para pruebas) o si ya hay un superadmin (salvo `--force`). `--dry-run` valida todo
  * (argumentos, entorno, guardas, conexión y lecturas) sin escribir ni mandar correos.
  * Imprime solo "invitación enviada a <correo>" / "ya existía; ahora es superadmin". Nunca imprime claves.
  * Lógica y pruebas: lib/ops/create-superadmin.ts.
@@ -15,7 +15,7 @@ import { config } from 'dotenv'
 import { createClient } from '@supabase/supabase-js'
 import { createSuperadmin, parseSuperadminArgs, readSuperadminEnv, type SuperadminDeps } from '../lib/ops/create-superadmin'
 
-config({ path: path.resolve(__dirname, '..', '.env.prod-ops'), quiet: true })
+config({ path: path.resolve(__dirname, '..', '.env.prod-ops'), quiet: true, override: true })
 
 const code = (e: { code?: string; status?: number } | null | undefined) => e?.code ?? e?.status ?? 'error'
 

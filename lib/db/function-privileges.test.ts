@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { ADMIN_FNS, AUTHENTICATED_ALLOW, SUPER_FNS, functionPrivilegeProblems, type FunctionPrivilegeRow } from './function-privileges'
+import { ADMIN_FNS, AUTHENTICATED_ALLOW, SUPER_FNS, expectedSignatures, functionPrivilegeProblems, type FunctionPrivilegeRow } from './function-privileges'
 
 const ok = (): FunctionPrivilegeRow[] => [
   ...ADMIN_FNS.map((proname) => ({ proname, prosecdef: false, anon: false, auth: true })),
@@ -11,7 +11,7 @@ const ok = (): FunctionPrivilegeRow[] => [
 describe('functionPrivilegeProblems', () => {
   test('la política completa no tiene problemas', () => {
     expect(functionPrivilegeProblems(ok())).toEqual({
-      anonExecutable: [], authenticatedNotAllowed: [], missing: [], notExecutable: [], superNotDefiner: [],
+      anonExecutable: [], authenticatedNotAllowed: [], missing: [], notExecutable: [], superNotDefiner: [], unexpectedOverloads: [],
     })
     expect(AUTHENTICATED_ALLOW).toContain('auth_seller_id')
   })
@@ -27,5 +27,10 @@ describe('functionPrivilegeProblems', () => {
     expect(p.missing).toEqual(['admin_release', 'super_metrics'])
     expect(p.notExecutable).toEqual(['admin_comment'])
     expect(p.superNotDefiner).toEqual(['super_get_tenant'])
+    expect(p.unexpectedOverloads).toEqual(['admin_comment', 'super_get_tenant'])
+  })
+
+  test('expectedSignatures: un nombre por función sin sobrecargas listadas', () => {
+    expect(expectedSignatures(['b', 'a'])).toEqual(['a', 'b'])
   })
 })

@@ -283,6 +283,7 @@ export async function postChecks(q: Query, repoVersions: readonly string[], expe
     p.missing.length ? `faltan: ${p.missing.join(', ')}` : '',
     p.notExecutable.length ? `authenticated no ejecuta: ${p.notExecutable.join(', ')}` : '',
     p.superNotDefiner.length ? `sin security definer: ${p.superNotDefiner.join(', ')}` : '',
+    p.unexpectedOverloads.length ? `sobrecargas no listadas en ALLOWED_OVERLOADS: ${p.unexpectedOverloads.join(', ')}` : '',
   ].filter(Boolean)
   out.push(
     fnIssues.length === 0 && fnRows.length > 0

@@ -5,6 +5,7 @@ import {
   FUNCTION_DEFAULT_PRIVILEGES_SQL,
   PUBLIC_FUNCTION_PRIVILEGES_SQL,
   SUPER_FNS,
+  expectedSignatures,
   functionPrivilegeProblems,
   type FunctionPrivilegeRow,
 } from '@/lib/db/function-privileges'
@@ -53,18 +54,21 @@ describe('privilegios de funciones', () => {
 
   test('cada super_* (e is_superadmin) existe, es security definer y authenticated puede ejecutarla (anon no)', async () => {
     const rows = await publicFunctions()
+    const names: readonly string[] = SUPER_FNS
+    // Conjunto exacto: cada nombre una vez (más las sobrecargas listadas en ALLOWED_OVERLOADS).
+    expect(rows.filter((r) => names.includes(r.proname)).map((r) => r.proname).sort()).toEqual(expectedSignatures(SUPER_FNS))
     const p = functionPrivilegeProblems(rows)
-    expect(p.missing.filter((f) => (SUPER_FNS as readonly string[]).includes(f))).toEqual([])
-    expect(p.notExecutable.filter((f) => (SUPER_FNS as readonly string[]).includes(f))).toEqual([])
+    expect(p.notExecutable.filter((f) => names.includes(f))).toEqual([])
     expect(p.superNotDefiner).toEqual([])
     expect(p.anonExecutable).toEqual([])
   })
 
   test('cada admin_* existe y authenticated puede ejecutarla (anon no)', async () => {
     const rows = await publicFunctions()
+    const names: readonly string[] = ADMIN_FNS
+    expect(rows.filter((r) => names.includes(r.proname)).map((r) => r.proname).sort()).toEqual(expectedSignatures(ADMIN_FNS))
     const p = functionPrivilegeProblems(rows)
-    expect(p.missing.filter((f) => (ADMIN_FNS as readonly string[]).includes(f))).toEqual([])
-    expect(p.notExecutable.filter((f) => (ADMIN_FNS as readonly string[]).includes(f))).toEqual([])
+    expect(p.notExecutable.filter((f) => names.includes(f))).toEqual([])
     expect(p.anonExecutable).toEqual([])
   })
 })

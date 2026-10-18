@@ -10,7 +10,7 @@ import {
 } from './create-superadmin'
 
 const PROD = 'abcdefghijabcdefghij'
-const env = (ref = PROD) => ({ supabaseUrl: `https://${ref}.supabase.co`, serviceRoleKey: 'clave-secreta', platformDomain: 'plataforma.mx' })
+const env = (ref = PROD, prodRef = ref) => ({ prodRef, supabaseUrl: `https://${ref}.supabase.co`, serviceRoleKey: 'clave-secreta', platformDomain: 'plataforma.mx' })
 const opts = (o: Partial<SuperadminOptions> = {}): SuperadminOptions => ({ email: 'yo@plataforma.mx', force: false, allowStaging: false, dryRun: false, ...o })
 
 function deps(o: { supers?: number; userId?: string | null } = {}) {
@@ -50,7 +50,7 @@ describe('parseSuperadminArgs', () => {
 })
 
 describe('readSuperadminEnv', () => {
-  const full = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'clave-secreta', PLATFORM_DOMAIN: 'Plataforma.MX' }
+  const full = { PROD_REF: PROD, SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'clave-secreta', PLATFORM_DOMAIN: 'Plataforma.MX' }
 
   test('lee y normaliza el dominio', () => {
     expect(readSuperadminEnv(full).platformDomain).toBe('plataforma.mx')
@@ -60,12 +60,12 @@ describe('readSuperadminEnv', () => {
   test('faltantes y dominio inválido, sin imprimir valores', () => {
     const msg = (() => {
       try {
-        readSuperadminEnv({ SUPABASE_SERVICE_ROLE_KEY: 'clave-secreta' })
+        readSuperadminEnv({ SUPABASE_SERVICE_ROLE_KEY: 'clave-secreta', SUPABASE_URL: '', PROD_REF: '  ' })
       } catch (e) {
         return (e as Error).message
       }
     })()
-    expect(msg).toMatch(/SUPABASE_URL, PLATFORM_DOMAIN/)
+    expect(msg).toMatch(/PROD_REF, SUPABASE_URL, PLATFORM_DOMAIN/)
     expect(msg).not.toContain('clave-secreta')
     for (const d of ['https://plataforma.mx', 'plataforma.mx/super', 'localhost', 'panel.localhost', 'sin-punto']) {
       expect(() => readSuperadminEnv({ ...full, PLATFORM_DOMAIN: d })).toThrow(/PLATFORM_DOMAIN/)
@@ -116,6 +116,21 @@ describe('createSuperadmin', () => {
       expect(d.grantSuperadmin).not.toHaveBeenCalled()
     }
     expect(await errorOf(createSuperadmin(opts({ dryRun: true }), env(), deps({ supers: 2 })))).toMatch(/2 superadmins/)
+  })
+
+  test('PROD_REF: SUPABASE_URL de otro proyecto → error antes de tocar Supabase', async () => {
+    const d = deps()
+    expect(await errorOf(createSuperadmin(opts(), env(PROD, 'zyxwvutsrqzyxwvutsrq'), d))).toMatch(/SUPABASE_URL no es el proyecto de PROD_REF/)
+    expect(await errorOf(createSuperadmin(opts({ allowStaging: true }), env(STAGING_REF, PROD), d))).toMatch(/SUPABASE_URL no es/)
+    expect(d.countSuperadmins).not.toHaveBeenCalled()
+  })
+
+  test('invitación enviada pero falla el rol → mensaje que dice que se envió y que se repita', async () => {
+    const d = deps()
+    d.grantSuperadmin.mockRejectedValueOnce(new Error('No se pudo dar la membresía superadmin (42501)'))
+    const msg = await errorOf(createSuperadmin(opts(), env(), d))
+    expect(msg).toMatch(/invitación SÍ se envió a yo@plataforma.mx/)
+    expect(msg).toMatch(/Vuelve a correr el mismo comando/)
   })
 
   test('URL de Supabase irreconocible → error', async () => {

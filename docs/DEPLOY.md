@@ -68,9 +68,12 @@ la URL en `lib/security-headers.ts`). Cualquier script, iframe o servicio extern
 ### 2.1 Migraciones
 
 ```bash
-set -a; source .env.prod-ops; set +a   # archivo local con SUPABASE_DB_URL de producción (no se versiona)
-npx supabase db push --db-url "$SUPABASE_DB_URL"
+npm run prod:db-push   # lee .env.prod-ops (no se versiona); ver docs/GO-LIVE.md Fase 2
 ```
+
+`prod:db-push` comprueba que `SUPABASE_DB_URL` y `PROD_DB_URL` sean del proyecto `PROD_REF` (nunca staging) y
+después corre `npm run db:push` (`npx supabase db push --db-url "$SUPABASE_DB_URL"`). No uses `db:push` directo
+contra producción.
 
 Aplica `supabase/migrations/0001…` en orden. Las migraciones aplicadas no se editan: cada cambio va en
 un archivo nuevo con el siguiente número.

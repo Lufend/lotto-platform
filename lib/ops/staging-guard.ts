@@ -8,7 +8,10 @@
 /** Proyecto Supabase de staging ("raca rifas"). */
 export const STAGING_REF = 'zghuxizexhxvlvauyoyq'
 
-/** Ref del proyecto en una URL de conexión de Postgres de Supabase, o null si no se reconoce. */
+/**
+ * Ref del proyecto en una URL de conexión de Postgres de Supabase, o null si no se reconoce. Si el usuario
+ * (`postgres.<ref>`) y el host (`db.<ref>.supabase.co`) dan ref, deben coincidir (si no, null).
+ */
 export function dbUrlRef(dbUrl: string): string | null {
   let u: URL
   try {
@@ -16,9 +19,15 @@ export function dbUrlRef(dbUrl: string): string | null {
   } catch {
     return null
   }
-  const user = decodeURIComponent(u.username)
+  let user: string
+  try {
+    user = decodeURIComponent(u.username)
+  } catch {
+    return null
+  }
   const fromUser = /^postgres\.([a-z0-9]{20})$/.exec(user)?.[1]
   const fromHost = /^db\.([a-z0-9]{20})\.supabase\.co$/.exec(u.hostname)?.[1]
+  if (fromUser && fromHost && fromUser !== fromHost) return null
   return fromUser ?? fromHost ?? null
 }
 
@@ -44,24 +53,38 @@ export function assertStaging(dbUrl: string, apiUrl: string | undefined, argv: r
   }
 }
 
+/** Ref de proyecto válido de Supabase (20 caracteres [a-z0-9]). */
+export const REF_RE = /^[a-z0-9]{20}$/
+
+/** Valor de variable de entorno: vacío o solo espacios cuenta como no definido. */
+export function envValue(env: Record<string, string | undefined>, name: string): string | undefined {
+  const v = env[name]
+  return v === undefined || v.trim() === '' ? undefined : v.trim()
+}
+
 /**
- * Guarda inversa para las herramientas de producción (`prod:preflight`, `prod:superadmin`): lanza si el destino
- * es el proyecto de STAGING, si no se reconoce ningún proyecto de Supabase o si `dbUrl` y `apiUrl` (los que se
- * den) apuntan a proyectos distintos. `allowStaging` (bandera `--allow-staging`, solo para probar las
- * herramientas) omite únicamente la comparación con staging; la coherencia entre URLs se exige siempre.
- * Nunca incluye la URL ni el ref en el mensaje.
+ * Guarda de las herramientas de producción (`prod:preflight`, `prod:superadmin`, `prod:db-push`): exige
+ * `prodRef` (PROD_REF de `.env.prod-ops`) y que CADA URL que use la herramienta (URLs de BD y SUPABASE_URL)
+ * sea de ese proyecto. Además `prodRef` no puede ser el de STAGING, salvo `allowStaging` (bandera
+ * `--allow-staging`, solo para probar las herramientas de lectura). Nunca incluye URLs ni refs en el mensaje.
  */
-export function assertNotStaging(target: { dbUrl?: string; apiUrl?: string; allowStaging?: boolean }): void {
-  const refs: (string | null)[] = []
-  if (target.dbUrl !== undefined) refs.push(dbUrlRef(target.dbUrl))
-  if (target.apiUrl !== undefined) refs.push(apiUrlRef(target.apiUrl))
-  if (refs.length === 0 || refs.some((r) => r === null)) {
-    throw new Error('No se reconoce el proyecto de Supabase del destino (URL de BD o SUPABASE_URL): no se ejecuta.')
+export function assertProdTarget(target: {
+  prodRef: string | undefined
+  dbUrls?: readonly { name: string; url: string }[]
+  apiUrl?: string
+  allowStaging?: boolean
+}): void {
+  if (!target.prodRef || !REF_RE.test(target.prodRef)) {
+    throw new Error('Falta PROD_REF (ref de 20 caracteres del proyecto de producción, en .env.prod-ops): no se ejecuta.')
   }
-  if (new Set(refs).size > 1) {
-    throw new Error('La URL de la BD y SUPABASE_URL apuntan a proyectos distintos: no se ejecuta.')
+  if (target.prodRef === STAGING_REF && !target.allowStaging) {
+    throw new Error('PROD_REF es el proyecto de STAGING, no producción: no se ejecuta (--allow-staging solo para pruebas de lectura).')
   }
-  if (refs[0] === STAGING_REF && !target.allowStaging) {
-    throw new Error('El destino es el proyecto de STAGING, no producción: no se ejecuta (--allow-staging solo para pruebas).')
+  const urls = [...(target.dbUrls ?? []).map((d) => ({ name: d.name, ref: dbUrlRef(d.url) }))]
+  if (target.apiUrl !== undefined) urls.push({ name: 'SUPABASE_URL', ref: apiUrlRef(target.apiUrl) })
+  if (urls.length === 0) throw new Error('No hay ninguna URL de destino que verificar: no se ejecuta.')
+  for (const u of urls) {
+    if (u.ref === null) throw new Error(`No se reconoce el proyecto de Supabase de ${u.name}: no se ejecuta.`)
+    if (u.ref !== target.prodRef) throw new Error(`${u.name} no es el proyecto de PROD_REF: no se ejecuta.`)
   }
 }

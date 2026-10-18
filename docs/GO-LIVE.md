@@ -7,8 +7,9 @@ y anótalo en *Incidencias* antes de seguir.
 
 - **[USUARIO]**: lo hace el dueño del proyecto (cuentas, pagos, DNS, paneles de Supabase/Vercel/GitHub).
 - **[AGENTE]**: comando del repositorio; lo corre el agente (o el usuario) en la máquina que tiene
-  `.env.prod-ops`. Todos los comandos de verificación son **de solo lectura**, salvo `db:push` y
-  `prod:superadmin`, que escriben a propósito.
+  `.env.prod-ops`. Todos los comandos de verificación son **de solo lectura**, salvo `prod:db-push` y
+  `prod:superadmin`, que escriben a propósito. Todos se niegan si alguna URL que usan no es del proyecto
+  `PROD_REF` o si `PROD_REF` es staging; cargan `.env.prod-ops` con override (los valores del shell no ganan).
 - **Nunca** pegues valores de `.env.prod-ops` (URLs de conexión, claves, contraseñas) en esta bitácora,
   tickets, chats ni commits. Aquí solo se anotan resultados.
 
@@ -19,9 +20,10 @@ y anótalo en *Incidencias* antes de seguir.
 
 ## Fase 0 — Preparación en el repositorio (hecha)
 
-- [x] Herramientas: `npm run prod:preflight` (`scripts/prod-preflight.ts`), `npm run prod:superadmin`
-      (`scripts/create-superadmin.ts`), `.env.prod-ops.example`, `npm run audit:prod`.
-- [x] Probadas solo contra **staging** (lectura): el preflight se niega sin `--allow-staging`; con la bandera, la
+- [x] Herramientas: `npm run prod:preflight` (`scripts/prod-preflight.ts`), `npm run prod:db-push`
+      (`scripts/prod-db-push.ts`), `npm run prod:superadmin` (`scripts/create-superadmin.ts`), `.env.prod-ops.example`, `npm run audit:prod`.
+- [x] Probadas solo contra **staging** (lectura): sin `PROD_REF` o con `PROD_REF` = staging sin `--allow-staging`,
+      preflight y superadmin se niegan; `prod:db-push` no tiene excepción para staging (nunca se corrió); con la bandera, la
       fase previa marca "public no vacío" y la posterior todo en verde salvo "existe el cliente demo" (lo esperado
       en staging). `prod:superadmin` se niega con staging sin `--allow-staging` y con un superadmin existente sin
       `--force`; `--allow-staging --dry-run --force` valida todo sin escribir.
@@ -49,6 +51,8 @@ y anótalo en *Incidencias* antes de seguir.
   - [ ] **unaccent**: **déjala deshabilitada** (0031 la crea en `extensions`). Si ya está habilitada en otro
         esquema (p. ej. `public`), 0031 fallaría: el preflight lo marca.
 - [ ] Crea en tu máquina `.env.prod-ops` (copia de `.env.prod-ops.example`; ya está en `.gitignore`) con:
+  - `PROD_REF`: el ref del proyecto de producción (20 caracteres, el `<ref>` de `https://<ref>.supabase.co`;
+    *Project Settings → General → Project ID*). Es la referencia contra la que se comprueba cada URL.
   - `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (*Project Settings → API Keys / Data API*).
   - `PROD_DB_URL` y `SUPABASE_DB_URL` con el mismo valor: botón *Connect* (arriba) → *Session pooler* (puerto
     5432), con la contraseña de BD.
@@ -73,15 +77,20 @@ y anótalo en *Incidencias* antes de seguir.
   Debe terminar en `RESULTADO: listo para aplicar las migraciones` (código 0). Revisa: Postgres ≥ 15;
   pgcrypto y pg_cron instaladas, unaccent ausente o en `extensions`; `schema_migrations` sin versiones; esquema
   public vacío; FKs entre clientes de 0027 (`covers.raffle_id`, `members.seller_id`) en 0 (vacías en una BD nueva).
-  Se niega si la URL es del proyecto de staging o si `PROD_DB_URL` y `SUPABASE_URL` son de proyectos distintos.
+  Se niega si falta `PROD_REF`, si es staging o si `PROD_DB_URL`, `SUPABASE_DB_URL` o `SUPABASE_URL` (las que
+  estén definidas) no son de ese proyecto.
 
-- [ ] **Migraciones 0001…última** (sin seed) — en una subshell para no dejar las variables en tu terminal:
+- [ ] **Migraciones 0001…última** (sin seed), con el push protegido:
 
   ```bash
-  ( set -a; source .env.prod-ops; set +a; npm run db:push )
+  npm run prod:db-push -- --dry-run   # lista lo que aplicaría, sin aplicar
+  npm run prod:db-push
   ```
 
-  `db:push` = `npx supabase db push --db-url "$SUPABASE_DB_URL"`. Confirma la lista de migraciones que muestra
+  `prod:db-push` exige `.env.prod-ops`, lo carga con override, comprueba que `SUPABASE_DB_URL` y `PROD_DB_URL`
+  (y `SUPABASE_URL`) sean del proyecto `PROD_REF` (nunca staging) y solo entonces corre el `npm run db:push`
+  existente (`npx supabase db push --db-url "$SUPABASE_DB_URL"`). **No** uses `npm run db:push` directo contra
+  producción: no tiene guardas. Confirma la lista de migraciones que muestra
   la CLI (deben ser todas, en orden). **No** corras `npm run db:seed` ni `npm run e2e:users` contra producción.
   Producción aplica los archivos actuales del repo (incluido el `0029` final, que se editó tras su primera
   aplicación en staging).
@@ -254,8 +263,8 @@ Con un cliente de prueba o el primer cliente, y teléfonos/correos de prueba pro
 
 - **Preflight falla (Fase 2):** no apliques nada. Corrige lo indicado (extensiones en *Database → Extensions*,
   proyecto equivocado en `.env.prod-ops`) y repite.
-- **`db:push` falla a la mitad:** la CLI solo registra en `schema_migrations` las migraciones que terminaron.
-  Lee el error, corrige la causa (normalmente una extensión) y vuelve a correr `npm run db:push` (aplica las
+- **`prod:db-push` falla a la mitad:** la CLI solo registra en `schema_migrations` las migraciones que terminaron.
+  Lee el error, corrige la causa (normalmente una extensión) y vuelve a correr `npm run prod:db-push` (aplica las
   pendientes); `prod:preflight -- --post` dice cuáles faltan. Las migraciones aplicadas **no** se editan. Como
   aún no hay datos, ante un estado dudoso (p. ej. una migración que dejó cambios a medias) la salida más limpia
   es crear un proyecto de Supabase nuevo y empezar la Fase 1 de nuevo (nunca `supabase db reset` contra un

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { STAGING_REF, apiUrlRef, assertNotStaging, assertStaging, dbUrlRef } from './staging-guard'
+import { STAGING_REF, apiUrlRef, assertProdTarget, assertStaging, dbUrlRef, envValue } from './staging-guard'
 
 const OTHER = 'abcdefghijabcdefghij'
 const pooler = (ref: string) => `postgresql://postgres.${ref}:secreto@aws-0-ca-central-1.pooler.supabase.com:5432/postgres`
@@ -43,7 +43,26 @@ describe('staging-guard', () => {
   })
 })
 
-describe('assertNotStaging (herramientas de producción)', () => {
+describe('dbUrlRef con usuario y host', () => {
+  test('usuario postgres.<ref> y host db.<ref> deben coincidir', () => {
+    expect(dbUrlRef(`postgresql://postgres.${OTHER}:x@db.${OTHER}.supabase.co:5432/postgres`)).toBe(OTHER)
+    expect(dbUrlRef(`postgresql://postgres.${OTHER}:x@db.${STAGING_REF}.supabase.co:5432/postgres`)).toBeNull()
+    expect(dbUrlRef('postgresql://%E0%A4%A:x@db.abcdefghijabcdefghij.supabase.co/postgres')).toBeNull()
+  })
+})
+
+describe('envValue', () => {
+  test('vacío o espacios = no definido', () => {
+    expect(envValue({ A: '' }, 'A')).toBeUndefined()
+    expect(envValue({ A: '   ' }, 'A')).toBeUndefined()
+    expect(envValue({}, 'A')).toBeUndefined()
+    expect(envValue({ A: ' v ' }, 'A')).toBe('v')
+  })
+})
+
+describe('assertProdTarget (herramientas de producción)', () => {
+  const PROD = OTHER
+  const THIRD = 'zyxwvutsrqzyxwvutsrq'
   const msgOf = (fn: () => void) => {
     try {
       fn()
@@ -52,38 +71,46 @@ describe('assertNotStaging (herramientas de producción)', () => {
     }
     return ''
   }
+  const db = (url: string, name = 'PROD_DB_URL') => ({ name, url })
 
-  test('otro proyecto pasa (solo BD, solo API o ambas coherentes)', () => {
-    expect(() => assertNotStaging({ dbUrl: pooler(OTHER) })).not.toThrow()
-    expect(() => assertNotStaging({ dbUrl: direct(OTHER) })).not.toThrow()
-    expect(() => assertNotStaging({ apiUrl: api(OTHER) })).not.toThrow()
-    expect(() => assertNotStaging({ dbUrl: pooler(OTHER), apiUrl: api(OTHER) })).not.toThrow()
+  test('todas las URLs del proyecto PROD_REF pasan', () => {
+    expect(() => assertProdTarget({ prodRef: PROD, dbUrls: [db(pooler(PROD))] })).not.toThrow()
+    expect(() => assertProdTarget({ prodRef: PROD, apiUrl: api(PROD) })).not.toThrow()
+    expect(() =>
+      assertProdTarget({ prodRef: PROD, dbUrls: [db(pooler(PROD)), db(direct(PROD), 'SUPABASE_DB_URL')], apiUrl: api(PROD) }),
+    ).not.toThrow()
   })
 
-  test('staging se rechaza sin la URL ni el ref en el mensaje', () => {
-    for (const t of [{ dbUrl: pooler(STAGING_REF) }, { dbUrl: direct(STAGING_REF) }, { apiUrl: api(STAGING_REF) }]) {
-      const msg = msgOf(() => assertNotStaging(t))
-      expect(msg).toMatch(/STAGING/)
-      expect(msg).not.toContain('secreto')
-      expect(msg).not.toContain(STAGING_REF)
+  test('sin PROD_REF o con formato inválido → error', () => {
+    for (const prodRef of [undefined, '', 'corto', 'ABCDEFGHIJABCDEFGHIJ']) {
+      expect(msgOf(() => assertProdTarget({ prodRef, dbUrls: [db(pooler(PROD))] }))).toMatch(/Falta PROD_REF/)
     }
   })
 
-  test('--allow-staging deja pasar staging, pero no URLs incoherentes ni irreconocibles', () => {
-    expect(() => assertNotStaging({ dbUrl: pooler(STAGING_REF), allowStaging: true })).not.toThrow()
-    expect(() => assertNotStaging({ apiUrl: api(STAGING_REF), allowStaging: true })).not.toThrow()
-    expect(msgOf(() => assertNotStaging({ dbUrl: pooler(STAGING_REF), apiUrl: api(OTHER), allowStaging: true }))).toMatch(/distintos/)
-    expect(msgOf(() => assertNotStaging({ dbUrl: 'postgresql://postgres:secreto@localhost/postgres', allowStaging: true }))).toMatch(/No se reconoce/)
+  test('PROD_REF = staging → error, salvo --allow-staging', () => {
+    const msg = msgOf(() => assertProdTarget({ prodRef: STAGING_REF, dbUrls: [db(pooler(STAGING_REF))] }))
+    expect(msg).toMatch(/STAGING/)
+    expect(msg).not.toContain(STAGING_REF)
+    expect(() => assertProdTarget({ prodRef: STAGING_REF, dbUrls: [db(pooler(STAGING_REF))], allowStaging: true })).not.toThrow()
   })
 
-  test('sin destino, URL irreconocible o proyectos distintos → error sin secretos', () => {
-    expect(msgOf(() => assertNotStaging({}))).toMatch(/No se reconoce/)
-    expect(msgOf(() => assertNotStaging({ apiUrl: undefined }))).toMatch(/No se reconoce/)
-    const bad = msgOf(() => assertNotStaging({ dbUrl: 'no es url' }))
-    expect(bad).toMatch(/No se reconoce/)
-    const mix = msgOf(() => assertNotStaging({ dbUrl: pooler(OTHER), apiUrl: api(STAGING_REF) }))
-    expect(mix).toMatch(/distintos/)
-    expect(mix).not.toContain('secreto')
-    expect(mix).not.toContain(OTHER)
+  test('cualquier URL de otro proyecto (o irreconocible) → error con el nombre de la variable, sin secretos', () => {
+    const cases: [Parameters<typeof assertProdTarget>[0], RegExp][] = [
+      [{ prodRef: PROD, dbUrls: [db(pooler(THIRD))] }, /PROD_DB_URL no es el proyecto de PROD_REF/],
+      [{ prodRef: PROD, dbUrls: [db(pooler(PROD)), db(pooler(THIRD), 'SUPABASE_DB_URL')] }, /SUPABASE_DB_URL no es/],
+      [{ prodRef: PROD, dbUrls: [db(pooler(PROD))], apiUrl: api(THIRD) }, /SUPABASE_URL no es/],
+      [{ prodRef: PROD, apiUrl: api(STAGING_REF) }, /SUPABASE_URL no es/],
+      [{ prodRef: STAGING_REF, dbUrls: [db(pooler(PROD))], allowStaging: true }, /PROD_DB_URL no es/],
+      [{ prodRef: PROD, dbUrls: [db('postgresql://postgres:secreto@localhost/postgres')] }, /No se reconoce .* PROD_DB_URL/],
+      [{ prodRef: PROD, apiUrl: 'no es url' }, /No se reconoce .* SUPABASE_URL/],
+      [{ prodRef: PROD }, /ninguna URL/],
+    ]
+    for (const [t, re] of cases) {
+      const msg = msgOf(() => assertProdTarget(t))
+      expect(msg).toMatch(re)
+      expect(msg).not.toContain('secreto')
+      expect(msg).not.toContain(THIRD)
+      expect(msg).not.toContain(PROD)
+    }
   })
 })

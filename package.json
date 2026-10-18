@@ -14,6 +14,7 @@
     "db:seed": "tsx scripts/apply-seed.ts",
     "e2e:users": "tsx scripts/create-e2e-users.ts",
     "prod:preflight": "tsx scripts/prod-preflight.ts",
+    "prod:db-push": "tsx scripts/prod-db-push.ts",
     "prod:superadmin": "tsx scripts/create-superadmin.ts",
     "audit:prod": "npm audit --omit=dev"
   },
